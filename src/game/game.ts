@@ -327,8 +327,19 @@ const STEP_NOISE = 46;
 /** Výbuch počuť ďaleko. */
 const BLAST_NOISE = 320;
 
+/**
+ * Od tejto úrovne hordy (a ďalšie dobiehajúce zombie) už nerastú: nekonečný režim by inak
+ * hnal stovky zombie naraz (úroveň 25 = 110 v úseku). Meranie (M1, Chrome): 150–200 zombie
+ * naraz drží 60 fps aj pri 6× spomalenom CPU (simulácia 1–3 ms/snímka), takže strop má rezervu.
+ */
+export const HORDE_LEVEL_CAP = 25;
+
+/** Úroveň, podľa ktorej sa počítajú počty zombie (orezaná stropom). */
+export const hordeLevel = (level: number) => Math.min(level, HORDE_LEVEL_CAP);
+
 /** Zloženie hordy v úseku podľa úrovne. */
-export function hordeComposition(level: number): Record<ZombieKind, number> {
+export function hordeComposition(rawLevel: number): Record<ZombieKind, number> {
+  const level = hordeLevel(rawLevel);
   const total = 10 + level * 4;
   const runners = Math.floor(total * Math.min(0.45, 0.1 + level * 0.07));
   const brutes = level >= 2 ? Math.floor(level / 2) : 0;
@@ -1166,7 +1177,14 @@ export class Game {
       if (room.doorIn !== null) this.setGate(room.doorIn, false);
       const comp: Record<ZombieKind, number> =
         room.encounter === 'boss'
-          ? { walker: 4 + this.level, runner: 2, brute: 0, exploder: 1, spitter: 0, boss: 0 }
+          ? {
+              walker: 4 + hordeLevel(this.level),
+              runner: 2,
+              brute: 0,
+              exploder: 1,
+              spitter: 0,
+              boss: 0,
+            }
           : this.mutate(hordeComposition(this.level));
       this.fillHorde(comp);
       if (room.encounter === 'boss') {
@@ -1641,7 +1659,7 @@ export class Game {
     // Mimo hordy pribehnú ďalšie zombie z tmy.
     const room = this.map.rooms[this.room];
     if (this.hordeRoom >= 0 || !room) return;
-    const count = 2 + Math.floor(this.level / 2);
+    const count = 2 + Math.floor(hordeLevel(this.level) / 2);
     for (let i = 0; i < count; i++) {
       const spot = this.spawnPoint(room);
       if (!spot) break;
@@ -1670,7 +1688,7 @@ export class Game {
       if (sv.phase === 'calling' && d < SURVIVOR_REACH && this.respawn <= 0) {
         if (sv.trap) {
           sv.phase = 'trap';
-          this.ambush = { left: 4 + Math.floor(this.level / 2), timer: 0.5 };
+          this.ambush = { left: 4 + Math.floor(hordeLevel(this.level) / 2), timer: 0.5 };
           this.events.push({ type: 'survivorTrap', x: sv.x, y: sv.y });
         } else {
           sv.phase = 'gift';

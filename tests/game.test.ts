@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { FlowField, UNREACHABLE } from '@/game/flowfield';
 import { castRay, lineOfSight, moveCircle, visibilityFan } from '@/game/geometry';
-import { Game, hordeComposition, type Input } from '@/game/game';
+import { Game, HORDE_LEVEL_CAP, hordeComposition, type Input } from '@/game/game';
 import {
   districtOf,
   FINAL_LEVEL,
@@ -119,6 +119,18 @@ describe('hra', () => {
     expect(hordeComposition(3).exploder).toBeGreaterThan(0);
     expect(hordeComposition(4).spitter).toBe(0);
     expect(hordeComposition(6).spitter).toBeGreaterThan(0);
+  });
+
+  it('horda v nekonečnom režime prestane rásť na strope', () => {
+    const total = (c: ReturnType<typeof hordeComposition>) =>
+      Object.values(c).reduce((a, b) => a + b, 0);
+    expect(total(hordeComposition(HORDE_LEVEL_CAP))).toBe(10 + HORDE_LEVEL_CAP * 4);
+    expect(hordeComposition(999)).toEqual(hordeComposition(HORDE_LEVEL_CAP));
+    expect(total(hordeComposition(HORDE_LEVEL_CAP))).toBeGreaterThan(
+      total(hordeComposition(FINAL_LEVEL)),
+    );
+    for (const n of Object.values(hordeComposition(HORDE_LEVEL_CAP)))
+      expect(n).toBeGreaterThanOrEqual(0);
   });
 
   it('nafúknutá zombie pri hráčovi vybuchne a zraní hráča aj zombie okolo', () => {

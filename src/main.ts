@@ -358,8 +358,9 @@ $('.daily-share').addEventListener('click', () => {
     score: today.score,
     mark: today.done ? '✓' : '✗',
   });
+  if (!navigator.clipboard) return showToast(text, 4);
   void navigator.clipboard
-    ?.writeText(text)
+    .writeText(text)
     .then(() => showToast(t('dailyCopied')))
     .catch(() => showToast(text, 4));
 });
@@ -609,6 +610,14 @@ window.addEventListener('keydown', (e) => {
     return;
   }
   if (paused) return;
+  // Medzera strieľa: nesmie zároveň stlačiť zameraný HUD gombík (napr. zvuk po kliknutí myšou).
+  if (e.key === ' ' && playing()) e.preventDefault();
+  // Enter na zameranom tlačidle (Pokračovať, Denné mesto, položka obchodu…) ho len stlačí —
+  // skratka by navyše spustila novú hru a zmazala uložený postup.
+  if (e.target instanceof HTMLButtonElement) {
+    if (key === 'm') toggleSound();
+    return;
+  }
   if (e.key === 'Enter' && !start.hidden) void newGame();
   else if (e.key === 'Enter' && !over.hidden) void newGame();
   else if (e.key === 'Enter' && !done.hidden) $('.next').click();

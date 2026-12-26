@@ -1,28 +1,18 @@
 import * as THREE from 'three';
 import type { Carry } from '@/game/game';
 import type { ShopItemId } from '@/game/shop';
-import { type CityMap, Tile } from '@/game/map';
 import { WEAPON_ORDER } from '@/game/weapons';
 import heroPicture from '@/assets/hero.webp';
 import vestPicture from '@/assets/hero-vest.webp';
-import { addBuilding } from './buildings';
-import { addCar } from './car';
-import { type Figure, helicopter, hero, MOODS, warmUp, zombie } from './figures';
+import { helicopter, warmUp, zombie } from './figures';
 import { Fire } from './fire';
 import { goods, weapon } from './gear';
 import { Ink } from './ink';
 import { Pace } from './pace';
-import { BLOOD, Gore, POOL } from './gore';
-import { CELL, GLOW, Kit, LIT, shade, splat } from './kit';
-import { Shell, Skin } from './shell';
-import type { Site } from './site';
-import { wallMaterial } from './surface';
+import { Fallen, Street } from './painting';
+import { GLOW, Kit, LIT, shade } from './kit';
 
 const FOV = 40;
-/** V hre sú domy nízke, aby nezakryli ulicu. Tu sa na ne pozerá zo zeme, preto sú väčšie. */
-const HOUSE = 1.55;
-/** Po tomto čase bez pohybu myši baterka blúdi sama (s). */
-const IDLE = 3;
 const rand = (i: number) => Math.abs(Math.sin(i * 12.9898) * 43758.5453) % 1;
 
 interface Set3D {
@@ -106,265 +96,6 @@ const lamp = (color: number, power: number, distance: number, at: [number, numbe
   return light;
 };
 
-/** Nočná ulica: hrdina zozadu, baterka ide za myšou a mŕtvi sa blížia, keď na nich nesvieti. */
-class Street implements Set3D {
-  readonly scene = new THREE.Scene();
-  private readonly player = hero(['pistol'], true);
-  private readonly torch = new THREE.SpotLight(0xffe2ae, 460, 44, 0.25, 0.65, 1.25);
-  private readonly cone = beam();
-  private readonly fires = new Fire();
-  private readonly glow = lamp(0xff7a2a, 30, 22, [-3.6, 1.4, -17]);
-  private readonly dead: { figure: Figure; x: number; z: number; step: number; speed: number }[] =
-    [];
-  private readonly stone = wallMaterial();
-  private readonly rain: THREE.LineSegments;
-  private readonly aim = new THREE.Vector3(0, 1.4, -14);
-  private moved = -IDLE;
-
-  constructor(private readonly stage: Stage) {
-    const { scene } = this;
-    scene.background = new THREE.Color(0x04060a);
-    scene.fog = new THREE.FogExp2(0x05070c, 0.042);
-    scene.add(new THREE.HemisphereLight(0x51648c, 0x08080c, 0.32));
-    const moon = new THREE.DirectionalLight(0x7c92c4, 0.35);
-    moon.position.set(-4, 9, -8);
-    scene.add(moon);
-
-    const road = new THREE.Mesh(
-      new THREE.PlaneGeometry(60, 80).rotateX(-Math.PI / 2).translate(0, 0, -25),
-      new THREE.MeshStandardMaterial({
-        color: 0x3a3d44,
-        map: grunge(512, 12, 90, 210),
-        roughnessMap: grunge(256, 5, 40, 255),
-        roughness: 0.85,
-      }),
-    );
-    road.receiveShadow = true;
-    scene.add(road);
-    this.buildStreet();
-
-    const p = this.player;
-    p.figure.root.traverse((one) => (one.castShadow = false));
-    scene.add(
-      p.figure.root,
-      this.torch,
-      this.torch.target,
-      this.cone,
-      this.glow,
-      this.fires.points,
-    );
-    // Slabé svetlo zozadu, aby hrdina nesplynul s tmou.
-    scene.add(lamp(0x8fa6cc, 9, 7, [0.2, 3.4, 3.4]));
-    this.torch.castShadow = true;
-    this.torch.shadow.mapSize.set(2048, 2048);
-    this.torch.shadow.camera.near = 0.6;
-    this.torch.shadow.bias = -0.001;
-    this.torch.shadow.normalBias = 0.03;
-
-    const kinds = ['walker', 'runner', 'walker', 'spitter', 'brute', 'walker', 'walker'] as const;
-    kinds.forEach((kind, i) => {
-      const figure = zombie(kind, i * 5.3 + 2, true);
-      const one = {
-        figure,
-        x: -2.4 + ((i * 2.9) % 6.4),
-        z: -9 - i * 3.1,
-        step: rand(i) * 2,
-        speed: kind === 'runner' ? 0.9 : 0.5,
-      };
-      scene.add(figure.root);
-      this.dead.push(one);
-    });
-
-    const drops = new Float32Array(700 * 6);
-    for (let i = 0; i < 700; i++) {
-      const [x, y, z] = [(rand(i) - 0.5) * 16, rand(i + 900) * 7, 3 - rand(i + 1800) * 20];
-      drops.set([x, y, z, x + 0.015, y + 0.22, z], i * 6);
-    }
-    this.rain = new THREE.LineSegments(
-      new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(drops, 3)),
-      new THREE.LineBasicMaterial({ color: 0x8fa2c0, transparent: true, opacity: 0.13 }),
-    );
-    this.rain.frustumCulled = false;
-    scene.add(this.rain);
-  }
-
-  private buildStreet(): void {
-    const kit = new Kit();
-    const lit = new Kit(true);
-    // Domy sú tie isté ako v hre: dva rady políčok natočené fasádou do ulice.
-    const site: Site = {
-      map: { width: 80, height: 4, district: 'city' } as CityMap,
-      at: (_, y) => (y < 2 ? Tile.Building : Tile.Road),
-      v: () => 0,
-    };
-    const row = 22;
-    for (const s of [-1, 1]) {
-      const shell = new Shell();
-      const glow = new Kit(true);
-      const first = s > 0 ? 40 : 4;
-      for (let x = first; x < first + row; x++)
-        for (const y of [0, 1]) addBuilding(site, x, y, shell, glow, new Kit());
-      const place = new THREE.Matrix4()
-        .makeTranslation(s * 6.95, 0, s > 0 ? 6 - row * CELL * HOUSE : 6)
-        .multiply(new THREE.Matrix4().makeRotationY((-s * Math.PI) / 2))
-        .multiply(new THREE.Matrix4().makeScale(HOUSE, HOUSE, HOUSE))
-        .multiply(new THREE.Matrix4().makeTranslation(-first * CELL, 0, -2 * CELL));
-      const houses = shell.mesh(this.stone);
-      houses.geometry.applyMatrix4(place);
-      this.scene.add(houses);
-      if (glow.empty) continue;
-      const windows = glow.mesh(undefined, false);
-      windows.geometry.applyMatrix4(place);
-      this.scene.add(windows);
-    }
-    const path = new Shell();
-    for (const s of [-1, 1]) {
-      path.box(0x74767c, Skin.Concrete, 2.6, 0.14, 66, s * 5.75, 0, -27);
-      // Obrubník z kameňov, sem-tam jeden vypadol.
-      for (let i = 0; i < 44; i++)
-        if (rand(i + (s > 0 ? 90 : 140)) > 0.06)
-          path.box(0x9a9da6, Skin.Concrete, 0.22, 0.17, 1.46, s * 4.42, 0, 5 - i * 1.5);
-    }
-    this.scene.add(path.mesh(this.stone));
-    // Stredová čiara je ošúchaná.
-    for (let i = 0; i < 14; i++)
-      if (rand(i + 70) > 0.25) kit.box(0x8b7f58, 0.13, 0.012, 1.7, 0, 0, 1 - i * 3.6);
-    addCar(kit, lit, { color: 0x6a2622 }, -3.3, -7.2, 1.15);
-    addCar(kit, lit, { color: 0x3a3c40, burnt: true }, 3.4, -13.5, -0.7);
-    addCar(kit, lit, { color: 0xb9b8b0, ambulance: true }, -1.2, -25, 0.5);
-    addCar(kit, lit, { color: 0x34506a }, 3.3, -21.5, 1.9);
-    // Lampy: jedna sa nakláňa.
-    [
-      [-4.7, -4, 0.02],
-      [4.7, -10.5, -0.14],
-      [-4.7, -20, 0.05],
-    ].forEach(([x, z, lean], i) => {
-      const inward = x! < 0 ? 1 : -1;
-      kit.tube(0x26282c, 0.075, 5.2, x, 0, z, 9, 0.05, [0, 0, lean!]);
-      kit.box(0x26282c, 1.3, 0.08, 0.12, x! + inward * 0.6 - lean! * 5, 5.1, z, [0, 0, lean!]);
-      kit.box(i === 1 ? 0x17181a : 0x35332c, 0.5, 0.1, 0.2, x! + inward * 1.1 - lean! * 5, 5, z);
-    });
-    // Sud, v ktorom horí.
-    kit.add(new THREE.CylinderGeometry(0.42, 0.42, 1.05, 18, 1, true), 0x4a2a1c, -3.6, 0.52, -17);
-    for (const y of [0.35, 0.72])
-      kit.add(
-        new THREE.TorusGeometry(0.43, 0.025, 5, 20).rotateX(Math.PI / 2),
-        0x2c1a12,
-        -3.6,
-        y,
-        -17,
-      );
-    // Papiere a sutina.
-    for (let i = 0; i < 90; i++) {
-      const [x, z] = [(rand(i + 300) - 0.5) * 11, 3 - rand(i + 500) * 30];
-      const y = Math.abs(x) > 4.4 ? 0.145 : 0.005;
-      if (i % 3)
-        kit.add(new THREE.DodecahedronGeometry(0.03 + rand(i) * 0.08, 0), 0x4c4a48, x, y + 0.02, z);
-      else kit.box(0x9c968a, 0.2, 0.004, 0.29, x, y, z, [0, rand(i) * 6, 0]);
-    }
-    const street = kit.mesh();
-    this.scene.add(street, lit.mesh(undefined, false));
-
-    const blood = new THREE.Mesh(
-      splat(0.3).scale(1.1, 1, 0.9),
-      new THREE.MeshPhongMaterial({ color: 0x2a0508, specular: 0x553333, shininess: 60 }),
-    );
-    blood.position.set(-1.5, 0.012, -3.9);
-    this.scene.add(blood);
-    const body = zombie('walker', 0, true);
-    body.eyes.visible = false;
-    body.mood(MOODS.dead);
-    body.relax(4);
-    body.tilt.rotation.z = Math.PI / 2;
-    body.tilt.position.y = 0.17;
-    body.root.position.set(-1.1, 0, -3.8);
-    body.root.rotation.y = 0.5;
-    this.scene.add(body.root);
-  }
-
-  resize(aspect: number): void {
-    const half = Math.tan((FOV * Math.PI) / 360) * 4.3;
-    this.player.figure.root.position.set(Math.min(2.1, half * aspect * 0.5), 0, 0.7);
-  }
-
-  update(dt: number, time: number): void {
-    const { stage } = this;
-    const { camera, pointer } = stage;
-    camera.position.set(pointer.x * 0.12, 1.72 + Math.sin(time * 0.8) * 0.012, 5);
-    camera.lookAt(0.1 + pointer.x * 0.25, 1.62, -10);
-    camera.updateMatrixWorld();
-
-    if (pointer.fresh) this.moved = time;
-    pointer.fresh = false;
-    const auto = time - this.moved > IDLE;
-    const at = auto
-      ? { x: Math.sin(time * 0.33) * 0.62 - 0.08, y: Math.sin(time * 0.21) * 0.16 - 0.02 }
-      : pointer;
-    const goal = new THREE.Vector3(at.x, at.y, 0.5)
-      .unproject(camera)
-      .sub(camera.position)
-      .normalize();
-    // Mieri sa na zem alebo do diaľky, podľa toho, čo je bližšie.
-    const far = goal.y < -0.02 ? Math.min(15, -1.7 / goal.y) : 15;
-    goal.multiplyScalar(far).add(camera.position);
-    goal.z = Math.min(goal.z, -2.5);
-    this.aim.lerp(goal, 1 - Math.exp(-7 * dt));
-
-    const { figure } = this.player;
-    const { root } = figure;
-    const from = new THREE.Vector3(root.position.x - 0.14, 1.47, root.position.z - 0.3);
-    const dir = this.aim.clone().sub(from).normalize();
-    root.rotation.y = Math.atan2(-dir.z, dir.x) * 0.75 + (Math.PI / 2) * 0.25;
-    figure.walk(0, 0);
-    figure.bones[1]!.rotation.y = Math.sin(time * 1.6) * 0.012;
-    const flicker = Math.sin(time * 1.7) + Math.sin(time * 4.3) > 1.86 ? 0.25 : 1;
-    this.torch.intensity = 460 * flicker;
-    this.torch.position.copy(from);
-    this.torch.target.position.copy(this.aim);
-    this.cone.position.copy(from);
-    this.cone.scale.set(16, 3.5, 3.5);
-    this.cone.quaternion.setFromUnitVectors(new THREE.Vector3(1, 0, 0), dir);
-    (this.cone.material as THREE.ShaderMaterial).uniforms.power!.value = flicker * 2.4;
-    stage.light(this.aim, flicker);
-
-    for (const one of this.dead) {
-      const to = new THREE.Vector3(one.x, 1.2, one.z).sub(from);
-      const away = to.length();
-      const seen = flicker === 1 && to.normalize().dot(dir) > 0.965;
-      // Osvetlený stuhne, v tme ide ďalej. Úplne blízko sa stratí a príde znova z diaľky.
-      if (!seen) {
-        one.step += dt * one.speed * 1.7;
-        const k = (dt * one.speed) / away;
-        one.x += (root.position.x - 1.2 - one.x) * k * (away < 12 ? 0.35 : 0.1);
-        one.z += dt * one.speed;
-        if (one.z > -3.6) [one.x, one.z] = [-2.4 + Math.random() * 6.2, -32 - Math.random() * 6];
-      }
-      const { figure: f } = one;
-      f.root.position.set(one.x, 0, one.z);
-      f.root.rotation.y = Math.atan2(-(root.position.z + 3 - one.z), root.position.x - 1 - one.x);
-      f.walk(one.step, 0.42);
-      f.tilt.rotation.x = Math.sin(one.step * Math.PI) * 0.07;
-      if (seen) f.bones[2]!.rotation.x = Math.sin(time * 23) * 0.05;
-    }
-    this.fires.burn(-3.6, 1, -17, 0.75);
-    this.fires.update(dt);
-    this.glow.intensity = 26 + Math.sin(time * 13) * 5 + Math.sin(time * 31) * 4;
-
-    const drops = this.rain.geometry.attributes.position as THREE.BufferAttribute;
-    for (let i = 0; i < drops.count; i += 2) {
-      let y = drops.getY(i) - dt * 9;
-      if (y < 0) y += 7;
-      drops.setY(i, y);
-      drops.setY(i + 1, y + 0.22);
-    }
-    drops.needsUpdate = true;
-  }
-
-  fit(height: number): void {
-    this.fires.fit(height, FOV);
-  }
-}
-
 /** Postava nakreslená na priehľadnom obrázku, ktorá v miestnosti vrhá tieň. */
 class Drawing {
   readonly picture: THREE.Mesh;
@@ -419,7 +150,7 @@ class Hideout implements Set3D {
   private readonly lantern = lamp(0xff9440, 3, 6, [0, 0, 0]);
   private readonly fill = new THREE.PointLight(0xb8c4d8, 5, 5, 1.2);
   private readonly cord = new THREE.Group();
-  private readonly passer = zombie('walker', 0, true);
+  private readonly passer = zombie('walker');
   private readonly bench = new THREE.Group();
   private readonly guns = new Map(WEAPON_ORDER.map((id) => [id, weapon(id)] as const));
   private readonly room = new THREE.Group();
@@ -719,114 +450,6 @@ class Hideout implements Set3D {
   }
 }
 
-/** Koniec: hrdina leží, baterka mu vypadla a v jej svetle stoja tí, čo ho dostali. */
-class Fallen implements Set3D {
-  readonly scene = new THREE.Scene();
-  private readonly torch = new THREE.SpotLight(0xffdfae, 90, 26, 0.5, 0.8, 1.1);
-  private readonly cone = beam();
-  private readonly gore = new Gore();
-  private readonly crowd: { figure: Figure; x: number; z: number; step: number }[] = [];
-
-  constructor(private readonly stage: Stage) {
-    const { scene } = this;
-    scene.background = new THREE.Color(0x020304);
-    scene.fog = new THREE.FogExp2(0x030406, 0.09);
-    scene.add(
-      new THREE.HemisphereLight(0x51648c, 0x08080c, 0.3),
-      lamp(0x9fb2d0, 7, 6, [-0.6, 1.9, 2.9]),
-    );
-    const road = new THREE.Mesh(
-      new THREE.PlaneGeometry(40, 40).rotateX(-Math.PI / 2).translate(0, 0, -12),
-      new THREE.MeshStandardMaterial({
-        color: 0x34363c,
-        map: grunge(512, 8, 80, 210),
-        roughnessMap: grunge(256, 4, 30, 255),
-        roughness: 0.8,
-      }),
-    );
-    road.receiveShadow = true;
-    this.gore.group.position.y = -0.04;
-    scene.add(road, this.gore.group);
-
-    const { figure, guns } = hero(['pistol'], true);
-    guns.get('pistol')!.visible = false;
-    figure.relax(7);
-    figure.eyes.visible = false;
-    figure.tilt.rotation.z = Math.PI / 2;
-    figure.tilt.position.y = 0.21;
-    figure.root.position.set(0.45, 0, 1.05);
-    figure.root.rotation.y = 0.12;
-    scene.add(figure.root);
-    const dropped = weapon('pistol');
-    dropped.position.set(0.75, 0.03, 1.95);
-    dropped.rotation.set(Math.PI / 2, 0, 0.7);
-    scene.add(dropped);
-
-    const from = new THREE.Vector3(1.15, 0.05, 1.2);
-    const to = new THREE.Vector3(0.7, 0.8, -6);
-    const dir = to.clone().sub(from).normalize();
-    this.torch.position.copy(from);
-    this.torch.target.position.copy(to);
-    this.torch.castShadow = true;
-    this.torch.shadow.mapSize.set(1024, 1024);
-    this.torch.shadow.camera.near = 0.3;
-    this.torch.shadow.bias = -0.002;
-    this.cone.position.copy(from);
-    this.cone.scale.set(9, 3.4, 3.4);
-    this.cone.quaternion.setFromUnitVectors(new THREE.Vector3(1, 0, 0), dir);
-    const body = new Kit(true)
-      .add(new THREE.CylinderGeometry(0.03, 0.022, 0.2, 14).rotateZ(-Math.PI / 2), 0x1d1f22)
-      .mesh();
-    body.position.copy(from).addScaledVector(dir, -0.1);
-    body.quaternion.copy(this.cone.quaternion);
-    scene.add(this.torch, this.torch.target, this.cone, body);
-
-    const kinds = ['walker', 'runner', 'brute', 'walker', 'spitter', 'walker', 'exploder'] as const;
-    kinds.forEach((kind, i) => {
-      const figure = zombie(kind, i * 3.7 + 1, true);
-      const one = {
-        figure,
-        x: [-1.6, 0.5, 2.3, 1.4, -0.6, 3.4, -2.9][i]!,
-        z: [-2.6, -2.9, -4.4, -6, -5.4, -7, -5][i]!,
-        step: rand(i) * 2,
-      };
-      figure.root.rotation.y = Math.atan2(-(0.9 - one.z), -0.4 - one.x);
-      scene.add(figure.root);
-      this.crowd.push(one);
-    });
-  }
-
-  /** Kaluž sa pri každom otvorení rozlieva odznova. */
-  reset(): void {
-    this.gore.stain(-0.75, 1.3, 1.15, BLOOD, POOL, 0.22, 0.4);
-    this.crowd.forEach((one, i) => (one.z = [-2.6, -2.9, -4.4, -6, -5.4, -7, -5][i]! - 2.2));
-  }
-
-  resize(): void {}
-
-  update(dt: number, time: number): void {
-    const { camera, pointer } = this.stage;
-    camera.position.set(-0.2 + pointer.x * 0.1, 0.62 + Math.sin(time * 0.5) * 0.01, 4.4);
-    camera.lookAt(0.05 + pointer.x * 0.15, 1.02, -3);
-    this.gore.update(dt);
-    const flicker = Math.sin(time * 1.3) + Math.sin(time * 5.7) > 1.7 ? 0.2 : 1;
-    this.torch.intensity = 90 * flicker;
-    (this.cone.material as THREE.ShaderMaterial).uniforms.power!.value = flicker * 1.6;
-    this.crowd.forEach((one, i) => {
-      // Dôjdu k nemu a zostanú sa kolísať.
-      const goal = [-2.6, -2.9, -4.4, -6, -5.4, -7, -5][i]!;
-      const pace = Math.min(1, Math.max(0, goal - one.z));
-      one.z += pace * dt * 0.6;
-      one.step += pace * dt * 1.1;
-      const { figure } = one;
-      figure.root.position.set(one.x, 0, one.z);
-      figure.walk(one.step, 0.1 + 0.3 * pace);
-      figure.tilt.rotation.set(Math.sin(time * 0.8 + i) * 0.05, 0, -0.04);
-      figure.bones[2]!.rotation.x = Math.sin(time * 0.6 + i * 2) * 0.16;
-    });
-  }
-}
-
 /** Dom na obzore: odstúpené poschodia, komíny a vodojemy na streche, niektoré rozbité. */
 function skyscraper(kit: Kit, lit: Kit, i: number): void {
   const n = (k: number) => rand(i * 7.3 + k * 31.7);
@@ -1043,13 +666,12 @@ export class Stage {
     });
   }
 
-  async title(host: HTMLElement): Promise<void> {
-    this.host = host;
-    await warmUp();
-    // Kým sa postavy modelovali, hráč mohol začať hru alebo prepnúť vzhľad.
-    if (this.host !== host) return;
+  title(host: HTMLElement): void {
     this.street ??= new Street(this);
     this.show(this.street, host);
+    // Kresba smrti sa načíta vopred a zombie sa vymodelujú, kým hráč číta ponuku.
+    this.fallen ??= new Fallen(this);
+    void warmUp();
   }
 
   shop(host: HTMLElement, carry: Carry): void {
@@ -1089,11 +711,10 @@ export class Stage {
     this.gl.domElement.remove();
   }
 
-  /** Kde na obrazovke svieti baterka: podľa toho sa rozsvieti nápis. */
-  light(at: THREE.Vector3, power: number): void {
-    const p = at.clone().project(this.camera);
-    this.host?.style.setProperty('--torch-x', `${((p.x + 1) / 2) * window.innerWidth}px`);
-    this.host?.style.setProperty('--torch-y', `${((1 - p.y) / 2) * window.innerHeight}px`);
+  /** Kde na obrazovke svieti baterka (0 až 1, y nahor): podľa toho sa rozsvieti nápis. */
+  light(x: number, y: number, power: number): void {
+    this.host?.style.setProperty('--torch-x', `${x * window.innerWidth}px`);
+    this.host?.style.setProperty('--torch-y', `${(1 - y) * window.innerHeight}px`);
     this.host?.style.setProperty('--torch', String(power));
   }
 
@@ -1104,7 +725,6 @@ export class Stage {
     this.gl.setSize(w, h);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
-    this.street?.fit(h * ratio);
     this.dawn?.fit(h * ratio);
     this.now?.resize(w / h);
   }

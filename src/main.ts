@@ -239,7 +239,7 @@ async function backdrop(screen: HTMLElement): Promise<void> {
   if (!view || !solid || screen.hidden) return;
   if (screen === over) view.over(over);
   else if (screen === victory) view.victory(victory);
-  else void view.title(screen);
+  else view.title(screen);
 }
 /** Scéna zakrýva celú hru, tá sa pod ňou nemusí kresliť. */
 const covered = () => solid && !!document.querySelector('.screen > .stage');
@@ -257,7 +257,7 @@ async function showTitle(): Promise<void> {
   logoImg.src = bloodLogo;
   start.style.setProperty('--logo', `url(${bloodLogo})`);
   const view = await loadStage();
-  if (solid && !start.hidden) await view?.title(start);
+  if (solid && !start.hidden) view?.title(start);
 }
 
 function renderTexts(): void {

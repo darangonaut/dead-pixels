@@ -420,17 +420,27 @@ function opening(
     lit.box(0xa8702c, s.i ? 0.01 : w * 2, y1 - y0, s.i ? w * 2 : 0.01, ...p);
   } else if (broken)
     // Črepy, ktoré ostali v ráme.
-    for (const [u, v, e] of [
-      [-w, 0, 0.42],
-      [w, 0, -0.3],
-      [-w, 1, 0.24],
-      [w, 1, -0.46],
+    for (const [k, u, v] of [
+      [0, -w, 0],
+      [1, w, 0],
+      [2, -w, 1],
+      [3, w, 1],
     ] as const) {
+      const long = m(165 + k) * w * 1.1;
+      if (long < 0.16) continue;
       const edge = v ? y1 : y0;
-      const p = (du: number, dy: number) => Shell.at(s, u + du, edge + (v ? -dy : dy), -0.1);
-      const tri: [Vec, Vec, Vec] = [p(0, 0), p(e, 0), p(0, 0.2 + m(160) * 0.3)];
-      if (e < 0 !== (v === 1)) tri.reverse();
-      shell.quad(0x4c5a62, Skin.Glass, [...tri, tri[2]]);
+      const inward = u < 0 ? 1 : -1;
+      const p = (du: number, dy: number) =>
+        Shell.at(s, u + du * inward, edge + (v ? -dy : dy), -0.1);
+      const high = 0.12 + m(169 + k) * 0.5;
+      const points: [Vec, Vec, Vec, Vec] = [
+        p(0, 0),
+        p(long, 0),
+        p(long * 0.3, high * 0.35),
+        p(0, high),
+      ];
+      if (inward > 0 === (v === 1)) points.reverse();
+      shell.quad(0x4c5a62, Skin.Glass, points);
     }
   else if (m(161) < 0.4)
     // Spustená žalúzia.
@@ -727,12 +737,12 @@ function roof(c: Cell): void {
     shell.tube(0x80624c, Skin.Wood, 0.8, 1.25, X, h + 0.9, Z, 16, 0.77);
     for (const y of [1.15, 1.75]) shell.tube(0x3c3a38, Skin.Metal, 0.815, 0.05, X, h + y, Z, 16);
     shell.tube(0x5c5048, Skin.Metal, 0.92, 0.5, X, h + 2.15, Z, 16, 0.03);
-  } else if (r < 0.31) {
+  } else if (r < 0.31 && district !== 'metro' && (district !== 'base' || r < 0.293)) {
     // Anténa s kotvami, na základni parabola.
     if (district === 'base') {
       shell.tube(0x6c706c, Skin.Metal, 0.08, 0.7, X, h, Z, 7);
       shell.pipe(
-        0x9a9c94,
+        0x74786e,
         Skin.Metal,
         0.12,
         [X, h + 0.75, Z],

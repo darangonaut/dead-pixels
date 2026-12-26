@@ -8,6 +8,7 @@ import { addCar } from './car';
 import { type Figure, helicopter, hero, MOODS, warmUp, zombie } from './figures';
 import { Fire } from './fire';
 import { goods, weapon } from './gear';
+import { Ink } from './ink';
 import { Pace } from './pace';
 import { BLOOD, Gore, POOL } from './gore';
 import { CELL, GLOW, Kit, LIT, shade, splat } from './kit';
@@ -23,6 +24,8 @@ const IDLE = 3;
 const rand = (i: number) => Math.abs(Math.sin(i * 12.9898) * 43758.5453) % 1;
 
 interface Set3D {
+  /** Prekreslí sa ako komiks. */
+  readonly inked?: boolean;
   scene: THREE.Scene;
   update(dt: number, time: number): void;
   resize(aspect: number): void;
@@ -101,7 +104,7 @@ const lamp = (color: number, power: number, distance: number, at: [number, numbe
 /** Nočná ulica: hrdina zozadu, baterka ide za myšou a mŕtvi sa blížia, keď na nich nesvieti. */
 class Street implements Set3D {
   readonly scene = new THREE.Scene();
-  private readonly player = hero(['pistol']);
+  private readonly player = hero(['pistol'], false, true);
   private readonly torch = new THREE.SpotLight(0xffe2ae, 460, 44, 0.25, 0.65, 1.25);
   private readonly cone = beam();
   private readonly fires = new Fire();
@@ -359,8 +362,9 @@ class Street implements Set3D {
 
 /** Úkryt medzi úrovňami: hrdina pod hojdajúcou sa žiarovkou, za oknom prechádzajú mŕtvi. */
 class Hideout implements Set3D {
+  readonly inked = true;
   readonly scene = new THREE.Scene();
-  private readonly plain = hero(WEAPON_ORDER);
+  private readonly plain = hero(WEAPON_ORDER, false, true);
   private armoured: ReturnType<typeof hero> | null = null;
   private readonly bulb = new THREE.PointLight(0xffe0bc, 15, 14, 1.3);
   private readonly lantern = lamp(0xff9440, 3, 6, [0, 0, 0]);
@@ -628,7 +632,7 @@ class Hideout implements Set3D {
   look(carry: Carry): void {
     const tough = carry.upgrades.health > 0;
     if (tough && !this.armoured) {
-      this.armoured = hero(WEAPON_ORDER, true);
+      this.armoured = hero(WEAPON_ORDER, true, true);
       this.scene.add(this.armoured.figure.root);
     }
     this.plain.figure.root.visible = !tough;
@@ -672,7 +676,11 @@ class Hideout implements Set3D {
     figure.root.position.x = this.plain.figure.root.position.x;
     this.turn += (-0.95 + pointer.x * 0.35 - this.turn) * Math.min(1, dt * 4);
     figure.root.rotation.y = this.turn + Math.sin(time * 0.5) * 0.06;
-    figure.walk(0.1, 0.12);
+    figure.walk(0.1, 0);
+    // Rozkročený postoj, váha na zadnej nohe.
+    const [left, right] = figure.legs as [THREE.Object3D, THREE.Object3D];
+    left.rotation.set(0.13, 0.1, 0.2);
+    right.rotation.set(-0.12, -0.2, -0.14);
     // Dych.
     figure.bones[1]!.rotation.z = Math.sin(time * 1.5) * 0.012;
     figure.bones[2]!.rotation.set(0, Math.sin(time * 0.7) * 0.12, Math.sin(time * 1.5) * 0.015);
@@ -725,7 +733,7 @@ class Fallen implements Set3D {
     this.gore.group.position.y = -0.04;
     scene.add(road, this.gore.group);
 
-    const { figure, guns } = hero(['pistol']);
+    const { figure, guns } = hero(['pistol'], false, true);
     guns.get('pistol')!.visible = false;
     figure.relax(7);
     figure.eyes.visible = false;
@@ -1002,6 +1010,7 @@ export class Stage {
   private dawn: Dawn | null = null;
   private now: Set3D | null = null;
   private host: HTMLElement | null = null;
+  private ink: Ink | null = null;
   private raf = 0;
   private last = 0;
   private time = 0;
@@ -1093,7 +1102,8 @@ export class Stage {
     this.time += dt;
     if (this.pace.measure(now)) this.resize();
     this.now.update(dt, this.time);
-    this.gl.render(this.now.scene, this.camera);
+    if (this.now.inked) (this.ink ??= new Ink()).render(this.gl, this.now.scene, this.camera);
+    else this.gl.render(this.now.scene, this.camera);
   }
 
   /** Obrázok tovaru vyfotený z modelu. */

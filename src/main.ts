@@ -224,7 +224,9 @@ let stage: Stage | null = null;
 let bloodLogo: string | null = null;
 async function loadStage(): Promise<Stage | null> {
   try {
-    stage ??= new (await import('./render3d/stage')).Stage();
+    const { Stage } = await import('./render3d/stage');
+    // Až po načítaní: dve volania naraz by inak vytvorili dve scény.
+    stage ??= new Stage();
   } catch {
     // Bez WebGL ostane tmavé pozadie, ponuka funguje ďalej.
   }
@@ -255,7 +257,7 @@ async function showTitle(): Promise<void> {
   logoImg.src = bloodLogo;
   start.style.setProperty('--logo', `url(${bloodLogo})`);
   const view = await loadStage();
-  if (solid && !game) await view?.title(start);
+  if (solid && !start.hidden) await view?.title(start);
 }
 
 function renderTexts(): void {
@@ -579,6 +581,22 @@ function renderOutfit(preview: ShopItemId | null): void {
   }
 }
 
+function openShop(carry: Carry, level: number): void {
+  shopCarry = carry;
+  shopLevel = level;
+  banner.classList.remove('show');
+  toast.classList.remove('show');
+  done.hidden = false;
+  showTouchButtons(false);
+  if (solid)
+    void loadStage().then((view) => {
+      // Medzitým mohol hráč prepnúť vzhľad alebo pokračovať.
+      if (solid && !done.hidden && shopCarry) view?.shop(done, shopCarry);
+      renderShop();
+    });
+  else renderShop();
+}
+
 function renderShop(): void {
   if (!shopCarry) return;
   const carry = shopCarry;
@@ -644,7 +662,7 @@ function renderShop(): void {
 }
 
 $('.next').addEventListener('click', () => {
-  if (game && shopCarry) void newGame(game.level + 1, shopCarry);
+  if (shopCarry) void newGame(shopLevel, shopCarry);
 });
 const mute = $('.mute');
 function toggleSound(): void {
@@ -848,19 +866,7 @@ function react(events: GameEvent[], g: Game): void {
       setTimeout(() => {
         $('.done-title').textContent = t('levelDone', { n: e.level });
         $('.done-summary').textContent = t('levelSummary', { kills: g.kills, score: g.score });
-        shopCarry = g.carry();
-        shopLevel = g.level + 1;
-        banner.classList.remove('show');
-        toast.classList.remove('show');
-        done.hidden = false;
-        showTouchButtons(false);
-        if (solid)
-          void loadStage().then((view) => {
-            // Medzitým mohol hráč prepnúť vzhľad alebo pokračovať.
-            if (solid && !done.hidden && shopCarry) view?.shop(done, shopCarry);
-            renderShop();
-          });
-        else renderShop();
+        openShop(g.carry(), g.level + 1);
       }, 900);
     }
     if (e.type === 'hurt') {
@@ -956,3 +962,17 @@ function frame(now: number): void {
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
+
+// Ladenie: `?debug&shop` otvorí rovno obchod. S uloženým postupom ukáže jeho výbavu a „Ďalšia
+// úroveň“ v ňom pokračuje, bez neho vymyslenú.
+const asked = new URLSearchParams(location.search);
+if (asked.has('debug') && asked.has('shop')) {
+  const save = readSave();
+  const level = save?.level ?? 4;
+  const carry = save?.carry ?? { ...new Game(1, 3).carry(), cash: 900 };
+  $('.done-title').textContent = t('levelDone', { n: level - 1 });
+  $('.done-summary').textContent = t('levelSummary', { kills: carry.kills, score: carry.score });
+  start.hidden = true;
+  title.stop();
+  openShop(carry, level);
+}

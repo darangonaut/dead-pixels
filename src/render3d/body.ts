@@ -71,6 +71,8 @@ export function sculpt(
   cell: number,
   painters: readonly Painter[],
   rough = 0,
+  /** Šírka prechodu medzi látkami v bunkách; čisté oblečenie ho má ostrý. */
+  seam = 1.6,
 ): THREE.BufferGeometry {
   const field = (x: number, y: number, z: number, near: readonly Blob[]): number => {
     let d = 1e3;
@@ -194,7 +196,7 @@ export function sculpt(
     const far = 0.09;
     const open = field(p[0] + n.x * far, p[1] + n.y * far, p[2] + n.z * far, near) / far;
     const light = 0.35 + 0.65 * Math.min(1, Math.max(0, open));
-    const blend = other ? Math.max(0, 0.5 - (second - best) / (cell * 1.6)) : 0;
+    const blend = other ? Math.max(0, 0.5 - (second - best) / (cell * seam)) : 0;
     painters.forEach((painter, i) => {
       const c = painter(paint, p, along, noise);
       if (blend) {

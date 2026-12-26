@@ -30,6 +30,8 @@ interface Spec {
   rough: number;
   dead: boolean;
   eyes: number;
+  /** Hrdina: vlasy sčesané dozadu a brada. */
+  rugged?: boolean;
   extra?: (head: V3, chest: V3) => Blob[];
 }
 
@@ -43,6 +45,8 @@ interface Shape {
 }
 
 const SIDES = [-1, 1] as const;
+
+const ALIVE_HEAD = 0.92;
 
 /** Vymodeluje telo, hlavu a dlane zvlášť, lebo tvár a prsty potrebujú jemnejšiu mriežku. */
 function model(spec: Spec, coarse = 1): Shape {
@@ -61,9 +65,13 @@ function model(spec: Spec, coarse = 1): Shape {
     return { a, b, ra: r * g, rb: r * g, bone, paint, soft: 0.1 };
   };
   const body: Blob[] = [
-    slab([0, 0.95, 0], 0.075, 0.115, HIPS, 'pants'),
-    slab([0.01 + 0.03 * u, 1.1, 0], 0.06, dead ? 0.095 : 0.11, SPINE),
-    slab(chest, 0.085, 0.13, SPINE),
+    slab([0, 0.95, 0], 0.075, 0.115, HIPS, dead ? 'pants' : 'shirt'),
+    slab([0.01 + 0.03 * u, 1.1, 0], 0.06, dead ? 0.095 : 0.104, SPINE),
+    slab(chest, dead ? 0.085 : 0.1, 0.13, SPINE),
+    // Bunda siaha cez opasok a dole odstáva.
+    ...(dead
+      ? []
+      : [slab([0.005, 0.97, 0], 0.075, 0.11, HIPS), slab([0.008, 0.9, 0], 0.082, 0.108, HIPS)]),
     slab([collar[0] - 0.02, collar[1] - 0.05, 0], 0.13, 0.08, SPINE),
     {
       a: collar,
@@ -97,8 +105,8 @@ function model(spec: Spec, coarse = 1): Shape {
       {
         a: shoulder,
         b: mid(shoulder, elbow!, 0.4),
-        ra: r(0.075),
-        rb: r(0.062),
+        ra: r(dead ? 0.075 : 0.07),
+        rb: r(dead ? 0.062 : 0.06),
         bone: ARM[s]!,
         paint: 'sleeve',
         soft: 0.06,
@@ -107,7 +115,7 @@ function model(spec: Spec, coarse = 1): Shape {
         a: mid(shoulder, elbow!, 0.4),
         b: elbow!,
         ra: r(0.06),
-        rb: r(0.043),
+        rb: r(dead ? 0.043 : 0.053),
         bone: ARM[s]!,
         paint: 'cuff',
         soft: 0.03,
@@ -115,8 +123,8 @@ function model(spec: Spec, coarse = 1): Shape {
       {
         a: elbow!,
         b: mid(elbow!, wrist!, 0.35),
-        ra: r(0.043),
-        rb: r(0.048),
+        ra: r(dead ? 0.043 : 0.053),
+        rb: r(dead ? 0.048 : 0.052),
         bone: FORE[s]!,
         paint: 'forearm',
         soft: 0.03,
@@ -124,13 +132,24 @@ function model(spec: Spec, coarse = 1): Shape {
       {
         a: mid(elbow!, wrist!, 0.35),
         b: wrist!,
-        ra: r(0.047),
-        rb: r(0.028),
+        ra: r(dead ? 0.047 : 0.051),
+        rb: r(dead ? 0.028 : 0.036),
         bone: FORE[s]!,
         paint: 'forearm',
         soft: 0.03,
       },
     );
+    // Manžeta: látka sa pred rukavicou nazbiera.
+    if (!dead)
+      body.push({
+        a: mid(elbow!, wrist!, 0.78),
+        b: mid(elbow!, wrist!, 0.86),
+        ra: r(0.045),
+        rb: r(0.045),
+        bone: FORE[s]!,
+        paint: 'sleeve',
+        soft: 0.012,
+      });
     // Dlaň pokračuje v smere predlaktia, prsty sú roztiahnuté a skrčené.
     const dir = new THREE.Vector3(...wrist!).sub(new THREE.Vector3(...elbow!)).normalize();
     const flat = new THREE.Vector3(0, 0, 1).addScaledVector(dir, -dir.z).normalize();
@@ -189,21 +208,29 @@ function model(spec: Spec, coarse = 1): Shape {
     joint(THIGH[s]!, hip);
     joint(SHIN[s]!, knee);
     body.push(
-      { a: hip, b: knee, ra: r(0.098), rb: r(0.062), bone: THIGH[s]!, paint: 'pants', soft: 0.03 },
+      {
+        a: hip,
+        b: knee,
+        ra: r(dead ? 0.098 : 0.1),
+        rb: r(dead ? 0.062 : 0.074),
+        bone: THIGH[s]!,
+        paint: 'pants',
+        soft: 0.03,
+      },
       {
         a: knee,
         b: [-0.005, 0.36, side * 0.12 * wide],
-        ra: r(0.06),
-        rb: r(0.063),
+        ra: r(dead ? 0.06 : 0.073),
+        rb: r(dead ? 0.063 : 0.071),
         bone: SHIN[s]!,
         paint: 'shin',
         soft: 0.03,
       },
       {
         a: [-0.005, 0.36, side * 0.12 * wide],
-        b: ankle,
-        ra: r(0.062),
-        rb: r(0.04),
+        b: dead ? ankle : [-0.018, 0.25, side * 0.12 * wide],
+        ra: r(dead ? 0.062 : 0.071),
+        rb: r(dead ? 0.04 : 0.068),
         bone: SHIN[s]!,
         paint: 'shin',
         soft: 0.03,
@@ -213,6 +240,13 @@ function model(spec: Spec, coarse = 1): Shape {
       shoe([0.04, 0.036, 0.13], [0.135, 0.032, 0.146], 0.044, 0.041),
       shoe([-0.01, 0.1, 0.12], [0.075, 0.055, 0.134], 0.041, 0.036),
       shoe([-0.028, 0.11, 0.12], [-0.026, 0.15, 0.12], 0.051, 0.053),
+      // Vysoké topánky, nohavice sú v nich zastrčené.
+      ...(dead
+        ? []
+        : [
+            shoe([-0.026, 0.13, 0.12], [-0.02, 0.2, 0.12], 0.053, 0.056),
+            shoe([0.03, 0.044, 0.13], [0.13, 0.042, 0.142], 0.05, 0.047),
+          ]),
     );
   });
   // Golier okolo krku: hrana látky je tvar, nie len farba.
@@ -241,6 +275,8 @@ function model(spec: Spec, coarse = 1): Shape {
   // Hlava: lebka, čelo, lícne kosti, nos a čeľusť, do nich očné jamy a ústa.
   const [hx, hy] = head;
   const drop = dead ? 0.045 : 0;
+  // Hrdinské miery: hlava je o kúsok menšia než v skutočnosti.
+  const k = dead ? 1 : ALIVE_HEAD;
   const bit = (
     a: V3,
     b: V3,
@@ -250,13 +286,13 @@ function model(spec: Spec, coarse = 1): Shape {
     paint = 'skin',
     cut = false,
   ): Blob => ({
-    a: [hx + a[0], hy + a[1], a[2]],
-    b: [hx + b[0], hy + b[1], b[2]],
-    ra,
-    rb,
+    a: [hx + a[0] * k, hy + a[1] * k, a[2] * k],
+    b: [hx + b[0] * k, hy + b[1] * k, b[2] * k],
+    ra: ra * k,
+    rb: rb * k,
     bone: HEAD,
     paint,
-    soft,
+    soft: soft * k,
     cut,
   });
   const skull: Blob[] = [
@@ -274,15 +310,46 @@ function model(spec: Spec, coarse = 1): Shape {
     bit([0.06, -0.116 - drop, -0.02], [0.06, -0.116 - drop, 0.02], 0.028, 0.028, 0.03, 'jaw'),
     bit([-0.04, -0.09, 0], [-0.05, -0.19, 0], 0.05, 0.05, 0.05),
   ];
-  if (!dead)
+  if (spec.rugged)
+    skull.push(
+      // Pramene sčesané z čela dozadu, na krku dlhšie; hranatá brada.
+      ...[-0.066, -0.034, 0.002, 0.036, 0.066].map((z, i) =>
+        bit(
+          [0.078 - Math.abs(z) * 0.5, 0.108 - Math.abs(z) * 0.35 + (i % 2) * 0.008, z],
+          [-0.06, 0.118 - Math.abs(z) * 0.5, z * 1.05],
+          0.025 + (i % 2) * 0.004,
+          0.04,
+          0.011,
+          'hair',
+        ),
+      ),
+      ...[-0.055, 0, 0.055].map((z, i) =>
+        bit(
+          [-0.085, 0.075, z],
+          [-0.112 + Math.abs(z) * 0.4, -0.085 - (i % 2) * 0.015, z * 1.1],
+          0.045,
+          0.022,
+          0.012,
+          'hair',
+        ),
+      ),
+      bit([0.07, -0.122, -0.03], [0.07, -0.122, 0.03], 0.032, 0.032, 0.02, 'jaw'),
+      ...SIDES.map((z) =>
+        bit([0, -0.07, z * 0.078], [0.055, -0.118, z * 0.045], 0.024, 0.027, 0.02, 'jaw'),
+      ),
+    );
+  else if (!dead)
     skull.push(
       // Vlasy majú objem: vlna nad čelom, boky a zátylok.
       bit([0.06, 0.112, -0.045], [0.075, 0.105, 0.04], 0.03, 0.034, 0.03, 'hair'),
       bit([0, 0.13, -0.035], [0, 0.128, 0.04], 0.036, 0.034, 0.03, 'hair'),
       bit([-0.075, 0.09, -0.04], [-0.075, 0.09, 0.04], 0.055, 0.055, 0.03, 'hair'),
+    );
+  if (!dead)
+    skull.push(
       bit([-0.1, -0.01, -0.04], [-0.1, -0.01, 0.04], 0.04, 0.04, 0.03, 'hair'),
       ...SIDES.flatMap((z) => [
-        bit([-0.01, 0.075, z * 0.09], [-0.05, 0.03, z * 0.092], 0.026, 0.024, 0.02, 'hair'),
+        bit([-0.01, 0.06, z * 0.088], [-0.05, 0.02, z * 0.09], 0.024, 0.024, 0.02, 'hair'),
         // Lícna kosť, krídlo nosa a jamka, v ktorej oko sedí.
         bit([0.088, -0.028, z * 0.055], [0.05, -0.022, z * 0.082], 0.019, 0.016, 0.022),
         bit([0.122, -0.041, z * 0.012], [0.122, -0.041, z * 0.012], 0.0095, 0.0095, 0.008),
@@ -320,11 +387,17 @@ function model(spec: Spec, coarse = 1): Shape {
       bit([0.125, -0.092, -0.018], [0.125, -0.092, 0.018], 0.031, 0.031, 0.012, 'mouth', true),
     );
 
+  const seam = dead ? 1.6 : 0.35;
   const parts = [
-    sculpt(body, 0.037 * coarse, spec.painters, spec.rough),
-    sculpt(skull, dead ? 0.018 * coarse : 0.0125, spec.painters, spec.rough * 0.35),
+    sculpt(body, 0.037 * coarse, spec.painters, spec.rough, seam),
+    sculpt(
+      skull,
+      dead ? 0.018 * coarse : 0.0125 * coarse,
+      spec.painters,
+      dead ? spec.rough * 0.35 : 0,
+    ),
     ...hands.map((one) =>
-      sculpt(one, (dead ? 0.0145 * coarse : 0.011) * Math.max(1, limb), spec.painters),
+      sculpt(one, (dead ? 0.0145 : 0.011) * (dead ? coarse : 1) * Math.max(1, limb), spec.painters),
     ),
   ];
   const merged = mergeGeometries(parts);
@@ -758,7 +831,189 @@ export async function warmUp(): Promise<void> {
     }
 }
 
-function flesh(color = 0xffffff, emissive = 0): THREE.MeshLambertMaterial {
+/** Miera živých a kde na hlave je nakreslená tvár (v základných mierach). */
+const HERO = 1.02;
+const [HEAD_X, HEAD_Y] = [0.0856, 1.6696];
+const FACE = {
+  wide: 0.11 * ALIVE_HEAD,
+  low: HEAD_Y - 0.17 * ALIVE_HEAD,
+  high: 0.3 * ALIVE_HEAD,
+  front: HEAD_X + 0.03,
+};
+
+/** Tvár hrdinu nakreslená tušom: na veľkej obrazovke vyzerá lepšie než vymodelované oči. */
+let drawn: THREE.CanvasTexture | null = null;
+function portrait(): THREE.CanvasTexture {
+  if (drawn) return drawn;
+  const canvas = document.createElement('canvas');
+  const scale = 1024 / 0.22;
+  canvas.width = 1024;
+  canvas.height = Math.round(0.3 * scale);
+  const ctx = canvas.getContext('2d')!;
+  // Kreslí sa v mierach hlavy: z do strany, y nahor, stred medzi očami.
+  ctx.setTransform(scale, 0, 0, -scale, 512, 0.13 * scale);
+  ctx.lineCap = ctx.lineJoin = 'round';
+  const INK = '#1a100c';
+  type P = readonly [number, number];
+  const path = (points: readonly P[], shut = false) => {
+    ctx.beginPath();
+    ctx.moveTo(...points[0]!);
+    if (points.length === 2) ctx.lineTo(...points[1]!);
+    for (let i = 1; i < points.length - 1; i++) {
+      const [a, b] = [points[i]!, points[i + 1]!];
+      const last = i === points.length - 2 && !shut;
+      ctx.quadraticCurveTo(...a, last ? b[0] : (a[0] + b[0]) / 2, last ? b[1] : (a[1] + b[1]) / 2);
+    }
+    if (shut) {
+      ctx.lineTo(...points.at(-1)!);
+      ctx.closePath();
+    }
+  };
+  const line = (width: number, color: string, ...points: P[]) => {
+    path(points);
+    ctx.lineWidth = width;
+    ctx.strokeStyle = color;
+    ctx.stroke();
+  };
+  const fill = (color: string, ...points: P[]) => {
+    path(points, true);
+    ctx.fillStyle = color;
+    ctx.fill();
+  };
+  // Brada: krátke ťahy v smere rastu, na brade šedivé.
+  for (let i = 0; i < 4200; i++) {
+    const [z, y] = [(limpness(1, i) - 0.5) * 0.2, -0.165 + limpness(2, i) * 0.17];
+    const a = Math.abs(z);
+    const lip = a < 0.034 && y > -0.1 && y < -0.079;
+    const top = a < 0.036 ? -0.066 - a * 0.25 : -0.085 + (a - 0.036) * 1.75;
+    if (lip || y > top + limpness(3, i) * 0.006) continue;
+    const grey = limpness(4, i) < (a < 0.03 && y < -0.1 ? 0.45 : 0.14);
+    const long = 0.005 + limpness(5, i) * 0.005;
+    ctx.globalAlpha = 0.75;
+    line(0.0011, grey ? '#a39a8c' : i % 3 ? '#2a1c14' : '#46301f', [z, y], [z * 1.02, y - long]);
+  }
+  ctx.globalAlpha = 1;
+  for (const m of [-1, 1]) {
+    const at = (z: number, y: number): P => [m * z, y];
+    // Tieň jamky a oko prižmúrené pod ťažkým viečkom.
+    ctx.globalAlpha = 0.4;
+    fill(
+      '#4a2a1e',
+      at(0.014, 0.012),
+      at(0.03, 0.024),
+      at(0.066, 0.02),
+      at(0.064, -0.004),
+      at(0.03, -0.01),
+    );
+    ctx.globalAlpha = 1;
+    fill(
+      '#d8cfc0',
+      at(0.021, 0.003),
+      at(0.032, 0.0125),
+      at(0.052, 0.012),
+      at(0.061, 0.004),
+      at(0.046, -0.003),
+      at(0.03, -0.002),
+    );
+    ctx.save();
+    path(
+      [
+        at(0.021, 0.003),
+        at(0.032, 0.0125),
+        at(0.052, 0.012),
+        at(0.061, 0.004),
+        at(0.046, -0.003),
+        at(0.03, -0.002),
+      ],
+      true,
+    );
+    ctx.clip();
+    for (const [size, color] of [
+      [0.0078, '#24323a'],
+      [0.0064, '#5f8796'],
+      [0.0033, '#070707'],
+    ] as const) {
+      ctx.beginPath();
+      ctx.arc(m * 0.041, 0.0055, size, 0, 7);
+      ctx.fillStyle = color;
+      ctx.fill();
+    }
+    ctx.beginPath();
+    ctx.arc(m * 0.041 + 0.0026, 0.0082, 0.0014, 0, 7);
+    ctx.fillStyle = '#fff';
+    ctx.fill();
+    ctx.restore();
+    line(0.0034, INK, at(0.02, 0.0025), at(0.032, 0.013), at(0.053, 0.0125), at(0.064, 0.0025));
+    line(0.0012, INK, at(0.027, -0.001), at(0.044, -0.0045), at(0.06, 0.003));
+    line(0.001, INK, at(0.026, 0.0125), at(0.042, 0.02), at(0.06, 0.013));
+    // Obočie stiahnuté ku koreňu nosa.
+    fill(
+      INK,
+      at(0.012, 0.0165),
+      at(0.014, 0.0265),
+      at(0.044, 0.036),
+      at(0.071, 0.0255),
+      at(0.046, 0.0275),
+      at(0.028, 0.0205),
+    );
+    // Vačky, vrásky pri očiach a od nosa ku kútikom.
+    line(0.0011, '#5a3426', at(0.024, -0.009), at(0.04, -0.0145), at(0.056, -0.008));
+    line(0.001, '#5a3426', at(0.067, 0.004), at(0.073, 0.006), at(0.08, 0.011));
+    line(0.001, '#5a3426', at(0.067, 0), at(0.074, -0.001), at(0.081, 0));
+    line(0.0017, '#4a281c', at(0.021, -0.043), at(0.034, -0.055), at(0.041, -0.077));
+    line(0.0013, INK, at(0.0055, 0.014), at(0.0075, 0.022), at(0.006, 0.033));
+    // Krídlo nosa a nosná dierka.
+    line(0.0016, INK, at(0.0165, -0.034), at(0.0215, -0.042), at(0.0155, -0.049));
+    fill(INK, at(0.004, -0.05), at(0.009, -0.0465), at(0.0135, -0.0495), at(0.009, -0.0525));
+    // Lícna kosť.
+    line(0.0013, '#5a3426', at(0.082, -0.026), at(0.07, -0.04), at(0.056, -0.05));
+  }
+  // Hrana nosa je len z jednej strany, ako keď svetlo dopadá zboku.
+  line(0.0014, '#5a3426', [-0.012, 0.004], [-0.0095, -0.015], [-0.0125, -0.032]);
+  line(0.0011, '#5a3426', [-0.045, 0.06], [0, 0.0665], [0.047, 0.059]);
+  line(0.001, '#5a3426', [-0.034, 0.075], [0.002, 0.08], [0.036, 0.074]);
+  // Ústa: jeden kútik hore.
+  fill(
+    '#8a4a3a',
+    [-0.026, -0.0875],
+    [0, -0.083],
+    [0.027, -0.0845],
+    [0.016, -0.097],
+    [-0.012, -0.0975],
+  );
+  line(0.0026, INK, [-0.031, -0.0895], [-0.004, -0.0885], [0.018, -0.0895], [0.034, -0.082]);
+  line(0.0014, INK, [-0.013, -0.1015], [0, -0.1035], [0.013, -0.101]);
+  // Jazva cez obočie.
+  line(0.0026, '#c08a74', [0.052, 0.041], [0.055, 0.031], [0.06, 0.02]);
+  drawn = new THREE.CanvasTexture(canvas);
+  drawn.colorSpace = THREE.SRGBColorSpace;
+  drawn.anisotropy = 4;
+  return drawn;
+}
+
+/** Záhyby a tkanina: výška v pokojovej póze, aby sa po látke pri pohybe nekĺzala. */
+const CLOTH = `
+uniform sampler2D portrait;
+varying vec3 vRest;
+float grain(vec3 p) { return fract(sin(dot(p, vec3(12.99, 78.23, 37.72))) * 43758.5); }
+float lump(vec3 p) {
+  vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  vec2 o = vec2(0.0, 1.0);
+  return mix(
+    mix(mix(grain(i), grain(i + o.yxx), f.x), mix(grain(i + o.xyx), grain(i + o.yyx), f.x), f.y),
+    mix(mix(grain(i + o.xxy), grain(i + o.yxy), f.x), mix(grain(i + o.xyy), grain(i + o.yyy), f.x), f.y),
+    f.z);
+}
+float folds(vec3 p) {
+  vec3 q = p + 0.05 * vec3(lump(p * 9.0), lump(p * 9.0 + 7.0), lump(p * 9.0 + 13.0));
+  float a = 1.0 - abs(2.0 * lump(q * vec3(6.0, 15.0, 6.0)) - 1.0);
+  float b = 1.0 - abs(2.0 * lump(q * vec3(13.0, 22.0, 13.0) + 5.0) - 1.0);
+  // Tvár a topánky záhyby nemajú.
+  float k = smoothstep(0.17, 0.24, p.y) * (1.0 - smoothstep(1.5, 1.56, p.y));
+  return k * (a * a * 0.013 + b * b * 0.005) + lump(p * 130.0) * 0.0007;
+}`;
+
+function flesh(color = 0xffffff, emissive = 0, cloth = false): THREE.MeshLambertMaterial {
   const material = new THREE.MeshLambertMaterial({ vertexColors: true, color, emissive });
   material.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader
@@ -773,9 +1028,38 @@ function flesh(color = 0xffffff, emissive = 0): THREE.MeshLambertMaterial {
         diffuseColor.rgb *= mix(vColor.rgb, vTear.rgb, smoothstep(-soft, soft, vTear.w))
           * mix(vec3(1.0), vec3(0.38, 0.2, 0.18), rim * 0.75);`,
       );
+    if (!cloth) return;
+    shader.uniforms.portrait = { value: portrait() };
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vRest;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRest = position;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>\n${CLOTH}`)
+      .replace(
+        '#include <alphamap_fragment>',
+        `vec2 at = vec2(vRest.z / ${(FACE.wide * 2 * HERO).toFixed(4)} + 0.5,
+          (vRest.y / ${HERO.toFixed(4)} - ${FACE.low.toFixed(4)}) / ${FACE.high.toFixed(4)});
+        if (vRest.x > ${(FACE.front * HERO).toFixed(4)} && at.y > 0.0 && at.y < 1.0 && abs(at.x - 0.5) < 0.5) {
+          vec4 ink = texture2D(portrait, at);
+          diffuseColor.rgb = mix(diffuseColor.rgb, ink.rgb, ink.a);
+        }`,
+      )
+      .replace(
+        '#include <normal_fragment_maps>',
+        `#include <normal_fragment_maps>
+        vec3 across = dFdx(vViewPosition), along = dFdy(vViewPosition);
+        float high = folds(vRest);
+        vec3 r1 = cross(along, normal), r2 = cross(normal, across);
+        float area = dot(across, r1);
+        normal = normalize(abs(area) * normal
+          + sign(area) * (dFdx(high) * r1 + dFdy(high) * r2));`,
+      );
   };
+  // Three.js rozlišuje programy podľa textu funkcie, a ten je pre obe látky rovnaký.
+  material.customProgramCacheKey = () => `flesh${cloth}`;
   return material;
 }
+const FABRIC = flesh(0xffffff, 0, true);
 /** Stav zombie sa ukazuje farbou celej postavy. */
 export const MOODS = {
   normal: flesh(),
@@ -1208,10 +1492,15 @@ export function zombie(kind: ZombieKind, seed = 0, fine = false): Figure {
 const [SKIN, HAIR] = [0xa97c62, 0x2c1c12];
 
 /** Živý človek: bunda, vesta s vreckami, čisté farby bez hniloby. */
-function alive(jacket: number, vest: number, pants: number): Painter {
+const [VEST, PLATE] = [0x33362c, 0x454b3e];
+/** Kde sa končí bunda. */
+const HEM = 0.855;
+function alive(jacket: number, tee: number, pants: number, scarf = 0, armour = false): Painter {
   const c = (hex: number) => new THREE.Color(hex);
   return (paint, p, h, n) => {
-    const worn = 0.75 + 0.4 * n(p, 9) + 0.15 * n(p, 32);
+    // Obnosené, dole zaprášené.
+    const worn = 0.82 + 0.26 * n(p, 6) + 0.1 * n(p, 40);
+    const dust = Math.max(0, 0.45 - p[1]) * (0.5 + n(p, 12));
     const layer = (top: number, under: number, by: number): Coat => ({
       top: c(top).multiplyScalar(worn),
       under: c(under).multiplyScalar(worn),
@@ -1220,49 +1509,78 @@ function alive(jacket: number, vest: number, pants: number): Painter {
     const solid = (color: number) => layer(color, color, -FAR);
     const face = (k = 1): Coat => {
       const one = layer(p[1] > 1.55 ? HAIR : jacket, SKIN, FAR);
-      one.under.set(SKIN).multiplyScalar((0.8 + 0.25 * n(p, 14)) * k);
+      one.under.set(SKIN).multiplyScalar((0.95 + 0.08 * n(p, 9)) * k);
       return one;
     };
     switch (paint) {
       case 'shirt':
         // Okraj vesty: výrez okolo krku a pliec, dole končí nad opaskom.
-        return layer(jacket, vest, Math.min(1.43 - p[1], 0.15 - Math.abs(p[2]), p[1] - 1.01));
+        // Rozopnutá bunda, pod ňou tričko.
+        if (p[1] < 0.95) return layer(jacket, pants, HEM - p[1]);
+        if (armour)
+          return layer(jacket, VEST, Math.min(0.175 - Math.abs(p[2]), 1.42 - p[1], p[1] - 1.0));
+        return layer(
+          jacket,
+          tee,
+          p[0] < 0.04 ? -FAR : Math.min(0.05 + (p[1] - 1.1) * 0.09 - Math.abs(p[2]), p[1] - 1.0),
+        );
+      case 'lapel':
+        return solid(shade(jacket, 0.72));
+      case 'vest':
+        return solid(VEST);
+      case 'hood':
+        return solid(shade(jacket, 0.85));
+      case 'scarf': {
+        // Tmavší pásik po okraji a drobný vzor.
+        const one = solid(scarf);
+        if (n(p, 55) > 0.72) one.top.multiplyScalar(1.35);
+        return one;
+      }
       case 'collar':
         return solid(shade(jacket, 0.7));
       case 'sleeve':
       case 'cuff':
         return solid(jacket);
       case 'forearm':
-        return layer(jacket, 0x1b1c20, (h - 0.85) * 0.15);
+        return layer(jacket, 0x1b1c20, (h - 0.92) * 0.15);
       case 'hand':
         return layer(jacket, 0x3a3430, FAR);
       case 'pants':
-      case 'shin':
-        return solid(pants);
-      case 'shoe':
-        return solid(p[1] < 0.026 ? 0x3a332b : 0x1a1511);
+      case 'shin': {
+        const one = layer(jacket, pants, HEM - p[1]);
+        one.under.lerp(c(0x6a5a46), Math.min(0.5, dust));
+        return one;
+      }
+      case 'shoe': {
+        const one = solid(p[1] < 0.026 ? 0x1c1916 : 0x4a3322);
+        one.top.lerp(c(0x6a5a46), Math.min(0.4, dust * 0.6));
+        return one;
+      }
       case 'strap':
         return solid(0x2a2018);
       case 'pack':
         return solid(0x5a4130);
       case 'plate':
-        return solid(0x363b33);
+        return solid(PLATE);
       case 'pouch':
         return solid(0x3a3528);
       case 'hair':
       case 'scalp': {
         const line = 0.012 - (p[1] - 1.68 - (p[0] - 0.06) * 0.8) - n(p, 34) * 0.03;
         const one = face();
-        one.top.set(HAIR).multiplyScalar(0.45 + 1.1 * n([p[0], p[1] * 0.4, p[2] * 2], 60));
+        one.top.set(HAIR).multiplyScalar(0.45 + 1.1 * n([p[0] * 0.3, p[1] * 0.5, p[2] * 2], 60));
+        // Šediny na spánkoch.
+        if (scarf && Math.abs(p[2]) > 0.075 && p[1] < 1.74)
+          one.top.lerp(c(0x6a6258), 0.45 * n([p[0] * 0.3, p[1], p[2]], 70));
         one.by = paint === 'hair' ? -FAR : Math.min(FAR, line);
         return one;
       }
       // Tieň v očných jamkách a strnisko.
       case 'socket':
-        return face(0.5);
+        return face(0.8);
       case 'jaw': {
         const one = face();
-        one.under.lerp(c(0x4a382e), 0.32 + 0.22 * n(p, 60));
+        one.under.lerp(c(0x33241b), (scarf ? 0.62 : 0.32) + 0.22 * n(p, 60));
         return one;
       }
       default:
@@ -1271,7 +1589,12 @@ function alive(jacket: number, vest: number, pants: number): Painter {
   };
 }
 
-const human = (painter: Painter, arms: Spec['arms'], extra?: Spec['extra']): Spec => ({
+const human = (
+  painter: Painter,
+  arms: Spec['arms'],
+  extra?: Spec['extra'],
+  rugged = false,
+): Spec => ({
   tall: 1.02,
   girth: 1.04,
   hunch: 0.08,
@@ -1280,11 +1603,14 @@ const human = (painter: Painter, arms: Spec['arms'], extra?: Spec['extra']): Spe
   rough: 0.012,
   dead: false,
   eyes: 0xfff4d0,
+  rugged,
   extra,
 });
 
-/** Hrdina: modrá bunda, vesta, batoh, baterka na pleci a zbraň, ktorú práve drží. */
-export function hero(weapons: readonly WeaponId[], armour = false) {
+const shapesAlive = new Map<string, Shape>();
+
+/** Hrdina: kožená bunda, červená šatka, batoh, baterka na pleci a zbraň, ktorú práve drží. */
+export function hero(weapons: readonly WeaponId[], armour = false, fine = false) {
   const pad = (a: V3, b: V3, r: number, bone: number): Blob => ({
     a,
     b,
@@ -1294,83 +1620,171 @@ export function hero(weapons: readonly WeaponId[], armour = false) {
     paint: 'plate',
     soft: 0.012,
   });
-  const shape = model(
-    human(
-      alive(0x2b545c, 0x20242a, 0x272c3a),
-      [
+  // Úvod, úkryt aj smrť ukazujú tú istú postavu; modelovať ju stačí raz.
+  const key = `${armour}${fine}`;
+  const shape =
+    shapesAlive.get(key) ??
+    model(
+      human(
+        alive(0x4e3020, 0x9a958a, 0x2c3440, 0x741a14, armour),
         [
-          [0.3, 1.13, 0.24],
-          [0.58, 1.215, 0.02],
+          [
+            [0.3, 1.13, 0.24],
+            [0.58, 1.215, 0.02],
+          ],
+          [
+            [0.06, 1.13, 0.3],
+            [0.3, 1.19, 0.12],
+          ],
         ],
-        [
-          [0.06, 1.13, 0.3],
-          [0.3, 1.19, 0.12],
-        ],
-      ],
-      () => [
-        // Batoh: telo, priehradka vzadu, zrolovaná deka na vrchu a popruhy cez plecia.
-        ...[1.08, 1.2, 1.31].map((y): Blob => ({
-          a: [-0.185, y, -0.09],
-          b: [-0.185, y, 0.09],
-          ra: 0.095,
-          rb: 0.095,
-          bone: SPINE,
-          paint: 'pack',
-          soft: 0.05,
-        })),
-        {
-          a: [-0.285, 1.13, -0.055],
-          b: [-0.285, 1.13, 0.055],
-          ra: 0.058,
-          rb: 0.058,
-          bone: SPINE,
-          paint: 'pouch',
-          soft: 0.012,
-        },
-        {
-          a: [-0.2, 1.435, -0.17],
-          b: [-0.2, 1.435, 0.17],
-          ra: 0.058,
-          rb: 0.058,
-          bone: SPINE,
-          paint: 'plate',
-          soft: 0.01,
-        },
-        ...SIDES.flatMap((side): Blob[] => [
-          {
-            a: [-0.13, 1.42, side * 0.12],
-            b: [0.07, 1.45, side * 0.125],
-            ra: 0.026,
-            rb: 0.024,
+        (_head, [cx, cy]) => [
+          // Kúpená vesta vystupuje z bundy, preto má skutočnú hranu.
+          ...(armour ? [1.13, 1.22, 1.3] : []).map((y, i): Blob => ({
+            a: [cx - 0.005, y, -0.092 + i * 0.006],
+            b: [cx - 0.005, y, 0.092 - i * 0.006],
+            ra: 0.137,
+            rb: 0.137,
             bone: SPINE,
-            paint: 'strap',
+            paint: 'vest',
+            soft: 0.02,
+          })),
+          // Červená šatka okolo krku, uzol a dva cípy.
+          ...Array.from({ length: 8 }, (_, i): Blob => {
+            const spot = (n: number): V3 => {
+              const a = (n / 8) * Math.PI * 2;
+              return [
+                cx + 0.022 + Math.cos(a) * 0.082,
+                cy + 0.2 - Math.cos(a) * 0.028,
+                Math.sin(a) * 0.084,
+              ];
+            };
+            return {
+              a: spot(i),
+              b: spot(i + 1),
+              ra: 0.033,
+              rb: 0.033,
+              bone: SPINE,
+              paint: 'scarf',
+              soft: 0.014,
+            };
+          }),
+          {
+            a: [cx + 0.12, cy + 0.15, 0.004],
+            b: [cx + 0.132, cy + 0.08, 0.018],
+            ra: 0.034,
+            rb: 0.026,
+            bone: SPINE,
+            paint: 'scarf',
             soft: 0.012,
           },
           {
-            a: [0.07, 1.45, side * 0.125],
-            b: [0.15, 1.24, side * 0.12],
+            a: [cx + 0.125, cy + 0.14, -0.012],
+            b: [cx + 0.137, cy + 0.03, -0.03],
             ra: 0.024,
-            rb: 0.022,
+            rb: 0.014,
             bone: SPINE,
-            paint: 'strap',
+            paint: 'scarf',
+            soft: 0.008,
+          },
+          // Postavený golier a klopy koženej bundy.
+          ...SIDES.flatMap((side): Blob[] => {
+            const flap = (a: V3, b: V3, ra: number, rb: number): Blob => ({
+              a: [a[0], a[1], a[2] * side],
+              b: [b[0], b[1], b[2] * side],
+              ra,
+              rb,
+              bone: SPINE,
+              paint: 'lapel',
+              soft: 0.012,
+            });
+            return [
+              flap([cx - 0.1, cy + 0.2, 0], [cx - 0.03, cy + 0.2, 0.1], 0.03, 0.03),
+              flap([cx - 0.03, cy + 0.2, 0.1], [cx + 0.07, cy + 0.145, 0.1], 0.03, 0.026),
+              ...(armour
+                ? []
+                : [
+                    flap(
+                      [cx + 0.075, cy + 0.135, 0.095],
+                      [cx + 0.125, cy + 0.03, 0.1],
+                      0.026,
+                      0.026,
+                    ),
+                    flap(
+                      [cx + 0.125, cy + 0.03, 0.1],
+                      [cx + 0.118, cy - 0.07, 0.068],
+                      0.024,
+                      0.012,
+                    ),
+                  ]),
+            ];
+          }),
+          // Batoh: telo, priehradka vzadu, zrolovaná deka na vrchu a popruhy cez plecia.
+          ...[1.08, 1.2, 1.31].map((y): Blob => ({
+            a: [-0.185, y, -0.09],
+            b: [-0.185, y, 0.09],
+            ra: 0.095,
+            rb: 0.095,
+            bone: SPINE,
+            paint: 'pack',
+            soft: 0.05,
+          })),
+          {
+            a: [-0.285, 1.13, -0.055],
+            b: [-0.285, 1.13, 0.055],
+            ra: 0.058,
+            rb: 0.058,
+            bone: SPINE,
+            paint: 'pouch',
             soft: 0.012,
           },
-        ]),
-        // Kúpené pancierovanie vidno: pláty na hrudi, ramenách a kolenách.
-        ...(armour
-          ? [
-              pad([0.13, 1.27, -0.07], [0.13, 1.27, 0.07], 0.065, SPINE),
-              pad([0.12, 1.36, -0.05], [0.12, 1.36, 0.05], 0.055, SPINE),
-              ...SIDES.flatMap((side, i) => [
-                pad([0, 1.42, side * 0.22], [0, 1.37, side * 0.26], 0.075, ARM[i]!),
-                pad([0.09, 0.53, side * 0.12], [0.085, 0.45, side * 0.12], 0.055, SHIN[i]!),
-              ]),
-            ]
-          : []),
-      ],
-    ),
-  );
+          {
+            a: [-0.2, 1.435, -0.17],
+            b: [-0.2, 1.435, 0.17],
+            ra: 0.058,
+            rb: 0.058,
+            bone: SPINE,
+            paint: 'plate',
+            soft: 0.01,
+          },
+          ...SIDES.flatMap((side): Blob[] => [
+            {
+              a: [-0.13, 1.42, side * 0.12],
+              b: [0.07, 1.45, side * 0.125],
+              ra: 0.026,
+              rb: 0.024,
+              bone: SPINE,
+              paint: 'strap',
+              soft: 0.012,
+            },
+            {
+              a: [0.07, 1.45, side * 0.125],
+              b: [0.158, 1.26, side * 0.105],
+              ra: 0.024,
+              rb: 0.022,
+              bone: SPINE,
+              paint: 'strap',
+              soft: 0.012,
+            },
+          ]),
+          // Kúpené pancierovanie vidno: pláty na hrudi, ramenách a kolenách.
+          ...(armour
+            ? [
+                pad([0.13, 1.27, -0.07], [0.13, 1.27, 0.07], 0.065, SPINE),
+                pad([0.12, 1.36, -0.05], [0.12, 1.36, 0.05], 0.055, SPINE),
+                ...SIDES.flatMap((side, i) => [
+                  pad([0, 1.415, side * 0.225], [0, 1.35, side * 0.262], 0.088, ARM[i]!),
+                  pad([0.092, 0.545, side * 0.12], [0.088, 0.45, side * 0.12], 0.062, SHIN[i]!),
+                ]),
+              ]
+            : []),
+        ],
+        true,
+      ),
+      fine ? 0.5 : 1,
+    );
+  shapesAlive.set(key, shape);
   const figure = new Figure(shape);
+  if (fine) figure.mood(FABRIC);
   figure.hold('pistol');
   const guns = new Map<WeaponId, THREE.Mesh>();
   for (const id of weapons) {
@@ -1380,55 +1794,60 @@ export function hero(weapons: readonly WeaponId[], armour = false) {
     figure.arms.add(mesh);
     guns.set(id, mesh);
   }
-  // Vrecká a pracky vesty sú vlastné kúsky, aby mali hrany.
+  /** Pevné kúsky výstroja na kosti; súradnice sú v pokojovej póze celej postavy. */
+  const wear = (bone: number, kit: Kit, material: THREE.Material = LIT) => {
+    const mesh = kit.mesh(material);
+    mesh.castShadow = fine;
+    mesh.scale.setScalar(shape.tall);
+    mesh.position.copy(shape.joints[bone]!).negate();
+    figure.bones[bone]!.add(mesh);
+  };
+  // Vrecká na zásobníky, pracky a opasok sú vlastné kúsky, aby mali hrany.
   const gear = new Kit(true);
-  for (const z of [-0.088, 0, 0.088])
+  if (armour) {
+    for (const z of [-0.09, 0, 0.09])
+      gear
+        .soft(0x46402f, 0.05, 0.1, 0.072, 0.178, 1.055, z, 0.012)
+        .soft(0x38331f, 0.056, 0.034, 0.078, 0.18, 1.13, z, 0.01)
+        .soft(0x0f0f10, 0.006, 0.014, 0.016, 0.21, 1.134, z, 0.003);
     gear
-      .soft(0x3a3528, 0.05, 0.085, 0.07, 0.143, 1.1, z, 0.012)
-      .soft(0x2e2a1f, 0.056, 0.028, 0.076, 0.144, 1.166, z, 0.01)
-      .soft(0x0f0f10, 0.006, 0.012, 0.014, 0.173, 1.17, z, 0.003);
-  gear
-    .soft(0x15171b, 0.012, 0.018, 0.2, 0.166, 1.235, 0, 0.005)
-    .soft(0x24262b, 0.02, 0.05, 0.07, 0.168, 1.285, -0.055, 0.008)
-    .soft(0x17181b, 0.03, 0.034, 0.25, 0.121, 0.99, 0, 0.012)
-    .soft(0x5a564e, 0.012, 0.038, 0.048, 0.137, 0.988, 0, 0.005);
-  const pouches = gear.mesh();
-  pouches.castShadow = false;
-  pouches.scale.setScalar(shape.tall);
-  pouches.position.copy(shape.joints[SPINE]!).negate();
-  figure.bones[SPINE]!.add(pouches);
-  // Oči a obočie: živý sa má na prvý pohľad líšiť od mŕtvych.
-  const face = new Kit(true);
-  for (const z of SIDES)
-    face
-      .add(new THREE.SphereGeometry(0.0115, 14, 10), 0x6f675e, 0.1885, 1.6765, z * 0.0395)
-      .add(new THREE.SphereGeometry(0.0074, 10, 8), 0x1a120d, 0.1945, 1.676, z * 0.039)
-      // Viečko a obočie: bez nich oči vyvaľuje.
-      .add(
-        new THREE.SphereGeometry(0.0135, 14, 6, 0, Math.PI * 2, 0, 1.45),
-        0x6e4c3a,
-        0.188,
-        1.677,
-        z * 0.0395,
-      )
-      .add(
-        new THREE.SphereGeometry(1, 12, 6).scale(0.008, 0.0042, 0.02),
-        0x2a1a11,
-        0.2055,
-        1.7,
-        z * 0.042,
-        [z * 0.1, 0, 0],
+      .soft(0x17181a, 0.012, 0.016, 0.21, 0.182, 1.205, 0, 0.005)
+      .soft(0x17181a, 0.012, 0.016, 0.19, 0.182, 1.25, 0, 0.005)
+      // Vysielačka na hrudi.
+      .soft(0x1b1d20, 0.032, 0.085, 0.045, 0.186, 1.215, -0.062, 0.008)
+      .tube(0x0f1011, 0.0045, 0.1, 0.186, 1.295, -0.074, 6);
+    wear(SPINE, gear);
+  }
+  SIDES.forEach((side, i) => {
+    const z = side * 0.115;
+    // Na pravom stehne puzdro na popruhoch.
+    if (i)
+      wear(
+        THIGH[i]!,
+        new Kit(true)
+          .soft(0x191512, 0.075, 0.16, 0.034, 0.03, 0.7, z + 0.1, 0.012)
+          .soft(0x191512, 0.05, 0.12, 0.014, 0.02, 0.84, z + 0.096, 0.005)
+          .soft(0x0f0f10, 0.04, 0.05, 0.026, 0.015, 0.85, z + 0.106, 0.008),
       );
-  // Ústa: tmavá štrbina so stiahnutými kútikmi a spodná pera pod ňou.
-  face
-    .add(new THREE.SphereGeometry(1, 14, 8).scale(0.007, 0.0028, 0.021), 0x2c1512, 0.1955, 1.594)
-    .add(new THREE.SphereGeometry(1, 14, 8).scale(0.008, 0.005, 0.015), 0x80533f, 0.1925, 1.5865);
-  for (const z of SIDES)
-    face.add(new THREE.SphereGeometry(0.0035, 8, 6), 0x3a1f18, 0.189, 1.5925, z * 0.021);
-  const eyes = face.mesh(LIT, false);
-  eyes.scale.setScalar(shape.tall);
-  eyes.position.copy(shape.joints[HEAD]!).negate();
-  figure.bones[HEAD]!.add(eyes);
+    // Podrážka, opätok a šnúrky.
+    const foot = side * 0.134;
+    const boot = new Kit(true)
+      .soft(0x14120f, 0.25, 0.026, 0.098, 0.052, -0.002, foot, 0.012, [0, -side * 0.1, 0])
+      .soft(0x14120f, 0.075, 0.034, 0.092, -0.058, -0.002, side * 0.122, 0.01);
+    for (let k = 0; k < 5; k++)
+      boot.soft(
+        0x16110c,
+        0.012,
+        0.009,
+        0.05,
+        0.088 - k * 0.022,
+        0.096 + k * 0.024 + (k > 2 ? (k - 2) * 0.014 : 0),
+        side * 0.13,
+        0.004,
+        [0, 0, 0.5],
+      );
+    wear(SHIN[i]!, boot);
+  });
   const lamp = shoulderLamp();
   lamp.position.copy(figure.lamp);
   figure.bones[SPINE]!.add(lamp);

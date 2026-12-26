@@ -508,6 +508,11 @@ const HANG: Pose = [
   [0.2, 1.08, 0.29],
   [0.36, 0.84, 0.23],
 ];
+/** Ruky vedľa brucha; keby v ňom boli zaliate, pri údere by ho ťahali za sebou. */
+const ASIDE: Pose = [
+  [0.08, 1.16, 0.42],
+  [0.34, 1.06, 0.45],
+];
 const KINDS = Object.keys(LOOKS) as ZombieKind[];
 
 const shapes = new Map<ZombieKind, Shape>();
@@ -535,7 +540,9 @@ function shapeOf(kind: ZombieKind): Shape {
             ],
             REACH,
           ]
-        : [HANG, REACH],
+        : kind === 'exploder'
+          ? [ASIDE, ASIDE]
+          : [HANG, REACH],
     painters: (kind === 'boss' ? [0] : [0, 1, 2]).map((dye) =>
       rot(look, KINDS.indexOf(kind) + 1 + dye * 7, dye),
     ),

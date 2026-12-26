@@ -36,6 +36,22 @@ function insideRoom(game: Game, index: number) {
 }
 
 describe('úroveň', () => {
+  it('pod sudom nie je ďalší sud, inak by výbuch nikdy neskončil', () => {
+    let barrels = 0;
+    let doubled = 0;
+    for (let seed = 1; seed <= 30; seed++)
+      for (let level = 1; level <= 10; level++) {
+        const { tiles, variant } = generateLevel(seed * 7919, level);
+        tiles.forEach((t, i) => {
+          if (t !== Tile.Barrel) return;
+          barrels++;
+          if (variant[i] === Tile.Barrel) doubled++;
+        });
+      }
+    expect(barrels).toBeGreaterThan(1000);
+    expect(doubled).toBe(0);
+  });
+
   it('každé auto má obe polovice: žiadna neviditeľná stena ani priechodný vrak', () => {
     let cars = 0;
     for (let seed = 1; seed <= 30; seed++)

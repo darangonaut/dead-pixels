@@ -696,7 +696,9 @@ export function generateLevel(seed: number, level = 1): CityMap {
         const x = randomInt(rng, room.x0, room.x1);
         const y = randomInt(rng, room.y0, room.y1);
         const t = get(x, y);
-        if (PROPS.has(t) || t === Tile.Lamp || t === Tile.Helipad || t === Tile.Track) continue;
+        // Sud na sude by si ako povrch zapamätal sud a vybuchoval by donekonečna.
+        if (PROPS.has(t) || [Tile.Lamp, Tile.Helipad, Tile.Track, Tile.Barrel].includes(t))
+          continue;
         const near = [get(x + 1, y), get(x - 1, y), get(x, y + 1), get(x, y - 1)];
         // Len pri stene / aute / regáli, nie v priechode medzi dvoma prekážkami.
         const blocked = near.filter((n) => PROPS.has(n) || n === Tile.Barrel).length;

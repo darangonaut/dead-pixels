@@ -17,12 +17,23 @@ export interface Blob {
   cut?: boolean;
 }
 
+/**
+ * Dve vrstvy farby. Kde je `by` kladné, vidno spodnú (koža pod handrou). Hranicu kreslí až
+ * shader, preto je ostrá aj na riedkej sieti.
+ */
+export interface Coat {
+  top: THREE.Color;
+  under: THREE.Color;
+  by: number;
+}
 /** Farba miesta: `h` je poloha pozdĺž kapsuly (0 až 1), `n` šum. */
-export type Painter = (paint: string, p: V3, h: number, n: typeof noise) => THREE.Color;
+export type Painter = (paint: string, p: V3, h: number, n: typeof noise) => Coat;
 
+/** Celočíselné miešanie je oveľa rýchlejšie než sínus, a šum sa počíta milióny ráz. */
 const hash = (x: number, y: number, z: number) => {
-  const s = Math.sin(x * 127.1 + y * 311.7 + z * 74.7) * 43758.5453;
-  return s - Math.floor(s);
+  let h = Math.imul(x, 374761393) ^ Math.imul(y, 668265263) ^ Math.imul(z, 1274126177);
+  h = Math.imul(h ^ (h >>> 13), 1103515245);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 };
 /** Hladký šum 0 až 1, vždy rovnaký pre to isté miesto. */
 export function noise(p: V3, scale: number, seed = 0): number {
@@ -35,6 +46,9 @@ export function noise(p: V3, scale: number, seed = 0): number {
     mix(hash(i, j + dy, k + dz), hash(i + 1, j + dy, k + dz), u);
   return mix(mix(row(0, 0), row(1, 0), v), mix(row(0, 1), row(1, 1), v), w);
 }
+
+/** Strana kocky, na ktoré sa mriežka delí. */
+const BLOCK = 4;
 
 /** Vzdialenosť bodu od kapsuly a poloha pozdĺž nej. */
 function reach(blob: Blob, x: number, y: number, z: number): [number, number] {
@@ -49,17 +63,18 @@ function reach(blob: Blob, x: number, y: number, z: number): [number, number] {
 
 /**
  * Vymodeluje súvislý povrch z kapsúl (surface nets) aj s farbami, zatienením záhybov
- * a váhami kostí. `rough` je nerovnosť povrchu.
+ * a váhami kostí. `rough` je nerovnosť povrchu. Ďalšie farbenia toho istého tvaru uloží
+ * ako `color1`, `tear1`…, lebo modelovanie je drahé a farby lacné.
  */
 export function sculpt(
   blobs: readonly Blob[],
   cell: number,
-  painter: Painter,
+  painters: readonly Painter[],
   rough = 0,
 ): THREE.BufferGeometry {
-  const field = (x: number, y: number, z: number): number => {
+  const field = (x: number, y: number, z: number, near: readonly Blob[]): number => {
     let d = 1e3;
-    for (const blob of blobs) {
+    for (const blob of near) {
       const [r] = reach(blob, x, y, z);
       const k = blob.soft ?? 0.04;
       if (blob.cut) {
@@ -86,13 +101,32 @@ export function sculpt(
   const at = (i: number, j: number, k: number) => i + nx * (j + ny * k);
   const spot = (i: number, axis: number) => low[axis]! - pad + i * cell;
   const values = new Float32Array(nx * ny * nz);
-  for (let k = 0; k < nz; k++)
-    for (let j = 0; j < ny; j++)
-      for (let i = 0; i < nx; i++) values[at(i, j, k)] = field(spot(i, 0), spot(j, 1), spot(k, 2));
+  // Mriežka po kockách: každá počíta len s kapsulami, ktoré do nej dosiahnu.
+  const [bx, by] = [Math.ceil(nx / BLOCK), Math.ceil(ny / BLOCK)];
+  const local: Blob[][] = [];
+  const blockOf = (i: number, j: number, k: number) =>
+    Math.floor(i / BLOCK) + bx * (Math.floor(j / BLOCK) + by * Math.floor(k / BLOCK));
+  // Rezerva pokryje aj body, ktorými sa meria zatienenie záhybov.
+  const margin = (BLOCK / 2) * cell * Math.sqrt(3) + 0.1;
+  for (let k = 0; k < nz; k += BLOCK)
+    for (let j = 0; j < ny; j += BLOCK)
+      for (let i = 0; i < nx; i += BLOCK) {
+        const half = (BLOCK - 1) / 2;
+        const c = [spot(i + half, 0), spot(j + half, 1), spot(k + half, 2)] as const;
+        const near = blobs.filter((blob) => reach(blob, ...c)[0] < margin + (blob.soft ?? 0.04));
+        local[blockOf(i, j, k)] = near;
+        for (let dk = k; dk < Math.min(nz, k + BLOCK); dk++)
+          for (let dj = j; dj < Math.min(ny, j + BLOCK); dj++)
+            for (let di = i; di < Math.min(nx, i + BLOCK); di++)
+              values[at(di, dj, dk)] = near.length
+                ? field(spot(di, 0), spot(dj, 1), spot(dk, 2), near)
+                : 1;
+      }
 
   // Jeden vrchol v každej bunke, cez ktorú povrch prechádza.
   const vertex = new Int32Array(values.length).fill(-1);
   const positions: number[] = [];
+  const homes: Blob[][] = [];
   for (let k = 0; k < nz - 1; k++)
     for (let j = 0; j < ny - 1; j++)
       for (let i = 0; i < nx - 1; i++) {
@@ -113,6 +147,7 @@ export function sculpt(
           }
         if (!n) continue;
         vertex[at(i, j, k)] = positions.length / 3;
+        homes.push(local[blockOf(i, j, k)]!);
         positions.push(
           spot(i + sum[0]! / n, 0),
           spot(j + sum[1]! / n, 1),
@@ -122,36 +157,56 @@ export function sculpt(
 
   const count = positions.length / 3;
   const normals = new Float32Array(count * 3);
-  const colors = new Float32Array(count * 3);
+  const tops = painters.map(() => new Float32Array(count * 3));
+  const tears = painters.map(() => new Float32Array(count * 4));
   const skinIndex = new Uint16Array(count * 4);
   const skinWeight = new Float32Array(count * 4);
   for (let v = 0; v < count; v++) {
     const p = [positions[v * 3]!, positions[v * 3 + 1]!, positions[v * 3 + 2]!] as const;
+    const near = homes[v]!;
     const e = cell * 0.7;
     const n = new THREE.Vector3(
-      field(p[0] + e, p[1], p[2]) - field(p[0] - e, p[1], p[2]),
-      field(p[0], p[1] + e, p[2]) - field(p[0], p[1] - e, p[2]),
-      field(p[0], p[1], p[2] + e) - field(p[0], p[1], p[2] - e),
+      field(p[0] + e, p[1], p[2], near) - field(p[0] - e, p[1], p[2], near),
+      field(p[0], p[1] + e, p[2], near) - field(p[0], p[1] - e, p[2], near),
+      field(p[0], p[1], p[2] + e, near) - field(p[0], p[1], p[2] - e, near),
     ).normalize();
     n.toArray(normals, v * 3);
 
     let best = Infinity;
     let paint = '';
     let along = 0;
+    // Druhá najbližšia farba zjemní hranu medzi látkami, inak by bola zubatá.
+    let second = Infinity;
+    let other = '';
+    let otherAlong = 0;
     const bones = new Map<number, number>();
-    for (const blob of blobs) {
+    for (const blob of near) {
       const [r, h] = reach(blob, ...p);
-      const near = blob.cut ? Math.abs(r) - cell * 0.4 : r;
-      if (near < best) [best, paint, along] = [near, blob.paint, h];
+      const gap = blob.cut ? Math.abs(r) - cell * 0.4 : r;
+      if (gap < best) {
+        if (blob.paint !== paint) [second, other, otherAlong] = [best, paint, along];
+        [best, paint, along] = [gap, blob.paint, h];
+      } else if (gap < second && blob.paint !== paint)
+        [second, other, otherAlong] = [gap, blob.paint, h];
       if (!blob.cut) bones.set(blob.bone, Math.min(bones.get(blob.bone) ?? Infinity, r));
     }
     // Záhyby a miesta, kam svetlo nedôjde, stmavnú.
     const far = 0.09;
-    const open = field(p[0] + n.x * far, p[1] + n.y * far, p[2] + n.z * far) / far;
+    const open = field(p[0] + n.x * far, p[1] + n.y * far, p[2] + n.z * far, near) / far;
     const light = 0.35 + 0.65 * Math.min(1, Math.max(0, open));
-    painter(paint, p, along, noise)
-      .multiplyScalar(light)
-      .toArray(colors, v * 3);
+    const blend = other ? Math.max(0, 0.5 - (second - best) / (cell * 1.6)) : 0;
+    painters.forEach((painter, i) => {
+      const c = painter(paint, p, along, noise);
+      if (blend) {
+        const next = painter(other, p, otherAlong, noise);
+        c.top.lerp(next.top, blend);
+        c.under.lerp(next.under, blend);
+        c.by += (next.by - c.by) * blend;
+      }
+      c.top.multiplyScalar(light).toArray(tops[i]!, v * 3);
+      c.under.multiplyScalar(light).toArray(tears[i]!, v * 4);
+      tears[i]![v * 4 + 3] = c.by;
+    });
 
     const top = [...bones].sort((a, b) => a[1] - b[1]).slice(0, 4);
     const weights = top.map(([, r]) => Math.exp((top[0]![1] - r) / 0.028));
@@ -181,7 +236,11 @@ export function sculpt(
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   g.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
-  g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  painters.forEach((_, i) => {
+    const n = i || '';
+    g.setAttribute(`color${n}`, new THREE.BufferAttribute(tops[i]!, 3));
+    g.setAttribute(`tear${n}`, new THREE.BufferAttribute(tears[i]!, 4));
+  });
   g.setAttribute('skinIndex', new THREE.BufferAttribute(skinIndex, 4));
   g.setAttribute('skinWeight', new THREE.BufferAttribute(skinWeight, 4));
   g.setIndex(index);

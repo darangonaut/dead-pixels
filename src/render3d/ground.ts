@@ -24,8 +24,17 @@ export const SIDES = [
 ] as const;
 export const AROUND = [...SIDES, [1, 1], [-1, 1], [1, -1], [-1, -1]] as const;
 
+/** Vo vstupnej hale nemocnice sú stromy v kvetináčoch, v jej parku rastú z trávy. */
+export const potted = ({ map }: Site, x: number, y: number): boolean =>
+  map.rooms[map.roomOf[y * map.width + x]!]?.type === 'lobby';
+
 /** Pod čím akým povrchom vec stojí. */
-export function floorOf({ at, v, map: { district } }: Site, x: number, y: number): Tile {
+export function floorOf(site: Site, x: number, y: number): Tile {
+  const {
+    at,
+    v,
+    map: { district },
+  } = site;
   const t = at(x, y);
   switch (t) {
     case Tile.Barrel:
@@ -34,7 +43,7 @@ export function floorOf({ at, v, map: { district } }: Site, x: number, y: number
     case Tile.Helipad:
       return Tile.Road;
     case Tile.Tree:
-      return district === 'hospital' ? Tile.WhiteFloor : Tile.Grass;
+      return potted(site, x, y) ? Tile.WhiteFloor : Tile.Grass;
     case Tile.Pillar:
       return Tile.Floor;
     case Tile.Bed:

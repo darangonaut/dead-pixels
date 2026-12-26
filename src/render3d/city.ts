@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { cellNoise, Tile, type CityMap } from '@/game/map';
 import { addBuilding, MARGIN } from './buildings';
-import { addGround, addLitter, AROUND, groundTiles } from './ground';
+import { addGround, addLitter, AROUND, groundTiles, potted } from './ground';
 import { CELL, Kit, LIT, U } from './kit';
 import {
   barrelKit,
@@ -46,7 +46,12 @@ export function buildCity(map: CityMap): City {
 
   const ground = groundMaterial(groundTiles(site));
   const walls = wallMaterial();
-  const hidden = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
+  const hidden = new THREE.MeshBasicMaterial({
+    colorWrite: false,
+    depthWrite: false,
+    // Tieň vrhá už privrátená strana, inak by baterka svietila na strechu vnútri prekážky.
+    shadowSide: THREE.FrontSide,
+  });
 
   const CHUNK = 12;
   for (let cy = -MARGIN; cy < height + MARGIN; cy += CHUNK)
@@ -73,8 +78,7 @@ export function buildCity(map: CityMap): City {
           addGround(site, x, y, plane, shell);
           addLitter(x, y, shell);
           if (t === Tile.Car && !(v(x, y) & 0x20)) car(site, x, y, solid, lit);
-          else if (t === Tile.Tree)
-            tree(solid, mx, mz, cellNoise(x, y, 5), map.district === 'hospital');
+          else if (t === Tile.Tree) tree(solid, mx, mz, cellNoise(x, y, 5), potted(site, x, y));
           else if (t === Tile.Lamp) lampPost(solid, mx, mz);
           else if (t === Tile.Crate) crate(site, solid, mx, mz, cellNoise(x, y, 8));
           else if (t === Tile.Pillar) pillar(solid, mx, mz);
@@ -97,6 +101,10 @@ export function buildCity(map: CityMap): City {
         // Neviditeľná prekážka: nízky múrik na juhu má svetlo zastaviť rovnako ako vysoká stena.
         const mesh = blocker.mesh(hidden);
         mesh.receiveShadow = false;
+        // Kreslí sa len do tieňov; v obraze by zbytočne prechádzala tisíce bodov.
+        mesh.onBeforeShadow = () => mesh.geometry.setDrawRange(0, Infinity);
+        mesh.onAfterShadow = () => mesh.geometry.setDrawRange(0, 0);
+        mesh.geometry.setDrawRange(0, 0);
         group.add(mesh);
       }
     }

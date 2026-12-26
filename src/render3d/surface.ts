@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { cellNoise } from '@/game/map';
 import { grim } from './kit';
+import { SKIN_STEP } from './shell';
 
 const SIZE = 512;
 let noise: THREE.DataTexture | null = null;
@@ -80,6 +81,7 @@ varying vec3 vWorld;
 float gloss = 0.0;
 float relief = 0.0;
 vec3 mirror = vec3(0.0);
+float polish = 1.0;
 float hash(vec2 p) { return fract(sin(dot(floor(p + 0.5), vec2(127.1, 311.7))) * 43758.5453); }
 /** Čiara okolo násobkov \`size\`; 1 v strede škáry. */
 float seam(float v, float size, float width) {
@@ -122,13 +124,13 @@ function surface(
         '#include <common>',
         `#include <common>
         varying vec3 vWorld;
-        ${skinned ? 'attribute float skin; flat varying float vSkin; varying vec3 vFace;' : ''}`,
+        ${skinned ? 'flat varying float vSkin; varying vec3 vFace;' : ''}`,
       )
       .replace(
         '#include <begin_vertex>',
         `#include <begin_vertex>
         vWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;
-        ${skinned ? 'vSkin = skin; vFace = normal;' : ''}`,
+        ${skinned ? `vSkin = color.a * ${(65535 / SKIN_STEP).toFixed(4)}; vFace = normal;` : ''}`,
       );
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>\n${COMMON}\n${head}`)
@@ -141,9 +143,19 @@ function surface(
           shine *= shine;
           shine *= shine;
           shine *= shine;
-          reflectedLight.directSpecular += directLight.color * (gloss * shine * shine);
+          reflectedLight.directSpecular += directLight.color * (gloss * polish * shine * shine);
           reflectedLight.directDiffuse +=`,
         ),
+      )
+      // Žiara okolo hráča má krátky dosah a visí tesne nad ním, jej odlesk by chodil po zemi s ním.
+      .replace(
+        '#include <lights_fragment_begin>',
+        THREE.ShaderChunk.lights_fragment_begin
+          .replace(
+            'getPointLightInfo(',
+            'polish = step(6.0, pointLight.distance); getPointLightInfo(',
+          )
+          .replace('getSpotLightInfo(', 'polish = 1.0; getSpotLightInfo('),
       )
       .replace('#include <color_fragment>', `#include <color_fragment>\n${paint}`)
       .replace('#include <normal_fragment_maps>', BUMP)

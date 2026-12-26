@@ -228,6 +228,13 @@ export function generateLevel(seed: number, level = 1): CityMap {
     variant[y * width + x] = v;
   };
   const get = (x: number, y: number) => tiles[y * width + x] as Tile;
+  /** Má políčko auta aj druhú polovicu? */
+  const wholeCar = (x: number, y: number): boolean => {
+    const v = variant[y * width + x]!;
+    const step = v & 0x20 ? -1 : 1;
+    const [ox, oy] = v & 0x10 ? [x + step, y] : [x, y + step];
+    return get(ox, oy) === Tile.Car && variant[oy * width + ox] === (v ^ 0x20);
+  };
   // Strechy budov: farba podľa bunky mriežky.
   for (let y = 0; y < height; y++)
     for (let x = 0; x < width; x++)
@@ -607,6 +614,11 @@ export function generateLevel(seed: number, level = 1): CityMap {
       for (let y = center.y - 2; y <= center.y + 1; y++)
         for (let x = center.x - 2; x <= center.x + 1; x++) set(x, y, Tile.Helipad);
     }
+
+    // Priechod vie odrezať pol auta. Zvyšok by bol neviditeľná stena alebo auto, cez ktoré sa prejde.
+    for (let y = y0; y <= y1; y++)
+      for (let x = x0; x <= x1; x++)
+        if (get(x, y) === Tile.Car && !wholeCar(x, y)) set(x, y, floorOf);
 
     for (let y = y0; y <= y1; y++)
       for (let x = x0; x <= x1; x++) roomOf[y * width + x] = room.index;

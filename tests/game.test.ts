@@ -36,6 +36,23 @@ function insideRoom(game: Game, index: number) {
 }
 
 describe('úroveň', () => {
+  it('každé auto má obe polovice: žiadna neviditeľná stena ani priechodný vrak', () => {
+    let cars = 0;
+    for (let seed = 1; seed <= 30; seed++)
+      for (let level = 1; level <= 10; level++) {
+        const { tiles, variant, width } = generateLevel(seed * 7919, level);
+        tiles.forEach((t, i) => {
+          if (t !== Tile.Car) return;
+          cars++;
+          const v = variant[i]!;
+          const other = i + (v & 0x10 ? 1 : width) * (v & 0x20 ? -1 : 1);
+          expect(tiles[other]).toBe(Tile.Car);
+          expect(variant[other]).toBe(v ^ 0x20);
+        });
+      }
+    expect(cars).toBeGreaterThan(1000);
+  });
+
   it.each([1, 3, 5, 6, 8, 10])(
     'úroveň %i: deterministická, úseky sú prepojené až k heliportu',
     (level) => {

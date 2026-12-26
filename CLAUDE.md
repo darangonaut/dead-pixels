@@ -14,8 +14,10 @@
 - Obchod medzi úrovňami prekresľuje `ink.ts` ako komiks (scéna s `inked`). Hrdina je v ňom ilustrácia
   (`src/assets/hero.webp`, s vestou `hero-vest.webp`): postava z tvarov v kóde zblízka vyzerala zle.
   `?debug&shop` otvorí obchod rovno, bez hrania úrovne.
-- Úvod a smrť sú kresby v `painting.ts` (`street.webp` + `back.webp`, `over.webp`), shader im pridáva baterku za myšou,
-  dážď, oheň a hmlu. `street.webp` je zámerne svetlá, tmu robí až shader.
+- Úvod, smrť a výhra sú kresby v `painting.ts` (`street.webp` + `back.webp`, `over.webp`, `dawn.webp` + `heli.webp`),
+  shader im pridáva baterku za myšou, dážď, oheň, hmlu a listy vrtuľníka. `street.webp` je zámerne svetlá, tmu robí
+  až shader. Na `back.webp` je ľavá ruka nakreslená zle, preto ju záber na úvode nesmie ukázať.
+  `?debug&victory` otvorí výhru rovno.
   Iné obrázky v hre nie sú. Kreslí ich Codex (`codex exec`, predloha `hero.webp`), je to vlastná postava, nie Rick ani Negan.
   Pri hraní ostáva hrdina z kódu.
 - Zvuky z tmy (`Sound.night`) hrajú podľa smeru. Falošný mŕtvy (`lying`) musí mlčať, inak sa prezradí.

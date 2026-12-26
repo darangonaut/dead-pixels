@@ -4,13 +4,12 @@ import type { ShopItemId } from '@/game/shop';
 import { WEAPON_ORDER } from '@/game/weapons';
 import heroPicture from '@/assets/hero.webp';
 import vestPicture from '@/assets/hero-vest.webp';
-import { helicopter, warmUp, zombie } from './figures';
-import { Fire } from './fire';
+import { warmUp, zombie } from './figures';
 import { goods, weapon } from './gear';
 import { Ink } from './ink';
 import { Pace } from './pace';
-import { Fallen, Street } from './painting';
-import { GLOW, Kit, LIT, shade } from './kit';
+import { Dawn, Fallen, Street } from './painting';
+import { GLOW, Kit, shade } from './kit';
 
 const FOV = 40;
 const rand = (i: number) => Math.abs(Math.sin(i * 12.9898) * 43758.5453) % 1;
@@ -56,38 +55,6 @@ function grunge(size: number, repeat: number, low: number, high: number): THREE.
   map.repeat.set(repeat, repeat);
   map.anisotropy = 8;
   return map;
-}
-
-/** Kužeľ svetla viditeľný v hmle. Dĺžka 1 v smere +x, veľkosť určí mierka. */
-function beam(): THREE.Mesh {
-  const g = new THREE.CylinderGeometry(1, 0.05, 1, 40, 24, true)
-    .rotateZ(-Math.PI / 2)
-    .translate(0.5, 0, 0);
-  const material = new THREE.ShaderMaterial({
-    transparent: true,
-    depthWrite: false,
-    side: THREE.DoubleSide,
-    blending: THREE.AdditiveBlending,
-    uniforms: { power: { value: 1 } },
-    vertexShader: /* glsl */ `
-      varying float along; varying vec3 n; varying vec3 eye;
-      void main() {
-        along = position.x;
-        vec4 at = modelViewMatrix * vec4(position, 1.0);
-        n = normalize(normalMatrix * normal);
-        eye = normalize(-at.xyz);
-        gl_Position = projectionMatrix * at;
-      }`,
-    fragmentShader: /* glsl */ `
-      uniform float power; varying float along; varying vec3 n; varying vec3 eye;
-      void main() {
-        // Na hrane vyjde pri vyhladzovaní aj viac než 1 a mocnina by nemala výsledok.
-        float edge = pow(abs(dot(normalize(n), normalize(eye))), 2.2);
-        float a = edge * pow(max(0.0, 1.0 - along), 1.7) * smoothstep(0.0, 0.03, along) * 0.2 * power;
-        gl_FragColor = vec4(vec3(1.0, 0.9, 0.7) * a, 1.0);
-      }`,
-  });
-  return new THREE.Mesh(g, material);
 }
 
 const lamp = (color: number, power: number, distance: number, at: [number, number, number]) => {
@@ -450,192 +417,6 @@ class Hideout implements Set3D {
   }
 }
 
-/** Dom na obzore: odstúpené poschodia, komíny a vodojemy na streche, niektoré rozbité. */
-function skyscraper(kit: Kit, lit: Kit, i: number): void {
-  const n = (k: number) => rand(i * 7.3 + k * 31.7);
-  const z = -14 - n(1) * 50;
-  const x = (n(2) - 0.5) * 92;
-  const [w, d] = [2 + n(3) ** 2 * 5, 2.4 + n(4) * 3];
-  // Blízke domy ostanú nízke, nech nezakryjú svitanie.
-  const high = 2 + n(5) * 6 + (n(6) > 0.85 && z < -24 ? 5 + n(7) * 4 : 0);
-  const color = [0x2c2a2e, 0x322b2a, 0x262a30][i % 3]!;
-  const dark = shade(color, 0.8);
-  const base = -10;
-  const top = base + high;
-  kit.soft(color, w, high, d, x, base, z, 0.05);
-  kit.soft(dark, w + 0.16, 0.16, d + 0.16, x, top - 0.06, z, 0.05);
-  // Zvislé rebrá a pásy okien rozbijú holú stenu.
-  for (let k = 0; k <= Math.floor(w / 0.9); k++)
-    kit.box(dark, 0.09, high - 0.3, 0.08, x - w / 2 + 0.15 + k * 0.9, base, z + d / 2 + 0.02);
-  for (let y = top - 0.8; y > Math.max(base + 1, top - 6); y -= 0.75) {
-    kit.box(shade(color, 0.5), w - 0.35, 0.36, 0.05, x, y, z + d / 2);
-    if (n(y * 3 + 11) > 0.84)
-      lit.box(
-        n(y) > 0.5 ? 0x9a5a1e : 0x6a5a34,
-        0.24,
-        0.3,
-        0.06,
-        x + (n(y * 5) - 0.5) * (w - 0.8),
-        y + 0.03,
-        z + d / 2 + 0.01,
-      );
-  }
-  const spot = (k: number) => x + (n(k) - 0.5) * w * 0.65;
-  const kind = Math.floor(n(8) * 5);
-  if (kind === 0) {
-    // Ustúpené vrchné poschodia a stožiar.
-    kit.soft(color, w * 0.66, 1.3, d * 0.66, x, top, z, 0.05);
-    kit.soft(dark, w * 0.38, 1, d * 0.4, x, top + 1.3, z, 0.05);
-    kit.tube(dark, 0.045, 2.6, x, top + 2.3, z, 6, 0.012);
-  } else if (kind === 1) {
-    // Vodojem na nohách.
-    const at = spot(9);
-    for (const s of [-1, 1]) kit.tube(dark, 0.04, 0.8, at + s * 0.3, top, z + 0.2, 6);
-    kit.tube(0x332822, 0.45, 0.85, at, top + 0.7, z, 14);
-    kit.tube(dark, 0.5, 0.35, at, top + 1.55, z, 14, 0.03);
-  } else if (kind === 2) {
-    // Sedlová strecha s komínmi.
-    kit.add(
-      new THREE.CylinderGeometry(0.02, 0.72, 0.9, 4, 1)
-        .rotateY(Math.PI / 4)
-        .scale(w * 0.98, 1, d * 0.98),
-      dark,
-      x,
-      top + 0.5,
-      z,
-    );
-    for (const k of [10, 11]) {
-      kit.soft(0x3a2a25, 0.3, 1.3, 0.3, spot(k), top, z + d * 0.2, 0.04);
-      kit.soft(dark, 0.38, 0.09, 0.38, spot(k), top + 1.28, z + d * 0.2, 0.03);
-    }
-  } else if (kind === 3) {
-    // Zrútený roh: schody z múrov a trčiace prúty.
-    for (let k = 0; k < 5; k++) {
-      const h = 0.3 + n(k + 12) * (1.7 - k * 0.28);
-      const at = x - w / 2 + (k + 0.5) * (w / 5);
-      kit.soft(color, w / 5 + 0.03, h, d * 0.5, at, top, z, 0.04, [0, 0, (n(k + 20) - 0.5) * 0.12]);
-      if (n(k + 26) > 0.4)
-        kit.tube(0x1d1a1a, 0.018, 0.7, at, top + h - 0.1, z, 5, 0.012, [0, 0, n(k + 30) - 0.5]);
-    }
-  } else {
-    // Strojovňa, vetranie a antény.
-    kit.soft(dark, 1, 0.75, 1, spot(13), top, z, 0.06);
-    kit.tube(dark, 0.22, 0.45, spot(14), top, z + 0.4, 12);
-    for (const k of [15, 16]) {
-      kit.tube(dark, 0.022, 1.2 + n(k) * 1.4, spot(k), top, z, 5);
-      kit.box(dark, 0.5, 0.025, 0.025, spot(k), top + 1.05, z);
-    }
-  }
-}
-
-/** Výhra: vrtuľník odlieta nad mesto, za ktorým začína svitať. */
-class Dawn implements Set3D {
-  readonly scene = new THREE.Scene();
-  private readonly heli = helicopter();
-  private readonly fires = new Fire();
-  private readonly lead = new THREE.SpotLight(0xfff0d0, 900, 60, 0.13, 0.7, 1.2);
-  private readonly cone = beam();
-  private readonly blink = lamp(0xff2a20, 0, 6, [0, 0, 0]);
-  private wide = 1.6;
-
-  constructor(private readonly stage: Stage) {
-    const { scene } = this;
-    scene.fog = new THREE.FogExp2(0x2a1c1c, 0.013);
-    const canvas = document.createElement('canvas');
-    [canvas.width, canvas.height] = [8, 512];
-    const ctx = canvas.getContext('2d')!;
-    const sky = ctx.createLinearGradient(0, 0, 0, 512);
-    [
-      [0, '#04060c'],
-      [0.24, '#0e1220'],
-      [0.38, '#33242c'],
-      [0.48, '#7a3c28'],
-      [0.55, '#c06a30'],
-      [1, '#2a1a18'],
-    ].forEach(([at, color]) => sky.addColorStop(at as number, color as string));
-    ctx.fillStyle = sky;
-    ctx.fillRect(0, 0, 8, 512);
-    scene.background = new THREE.CanvasTexture(canvas);
-    (scene.background as THREE.Texture).colorSpace = THREE.SRGBColorSpace;
-    scene.add(new THREE.HemisphereLight(0x5c6a8c, 0x3a2016, 1.5));
-    const sun = new THREE.DirectionalLight(0xff9a50, 2.2);
-    sun.position.set(6, 3, -14);
-    scene.add(sun);
-
-    const kit = new Kit();
-    const lit = new Kit(true);
-    for (let i = 0; i < 95; i++) skyscraper(kit, lit, i);
-    // Žeriav nad rozostavaným domom.
-    const [cx, cz] = [-7.5, -27];
-    for (const [dx, dz] of [
-      [-0.3, -0.3],
-      [0.3, -0.3],
-      [-0.3, 0.3],
-      [0.3, 0.3],
-    ] as const)
-      kit.tube(0x2a2422, 0.05, 15, cx + dx, -10, cz + dz, 6);
-    for (let y = 0; y < 14; y++)
-      kit.tube(0x2a2422, 0.03, 1.15, cx, -9.8 + y, cz + 0.3, 5, 0.03, [0, 0, y % 2 ? 0.6 : -0.6]);
-    const beamAt = (y: number, long: number, x: number) =>
-      kit.add(
-        new THREE.CylinderGeometry(0.045, 0.045, long, 6).rotateZ(Math.PI / 2),
-        0x2a2422,
-        cx + x,
-        y,
-        cz,
-      );
-    beamAt(5, 14, 4.4);
-    beamAt(5.6, 11, 3);
-    for (let i = 0; i < 12; i++)
-      kit.tube(0x2a2422, 0.025, 0.8, cx - 2 + i, 4.9, cz, 5, 0.025, [0, 0, i % 2 ? 0.7 : -0.7]);
-    kit.tube(0x2a2422, 0.04, 1.8, cx, 5, cz, 6);
-    kit.soft(0x25211f, 1.3, 0.9, 0.8, cx - 2.3, 4.5, cz, 0.06);
-    kit.tube(0x1c1a1a, 0.018, 4.5, cx + 8, 0.5, cz, 5);
-    kit.soft(0x25211f, 1.6, 0.14, 0.14, cx + 8, 0.4, cz, 0.05, [0, 0, 0.12]);
-    scene.add(kit.mesh(LIT, false), lit.mesh(undefined, false));
-    this.heli.group.add(this.lead, this.lead.target, this.cone, this.blink);
-    this.lead.position.set(1.4, 0.9, 0);
-    this.lead.target.position.set(7, -5, 0);
-    this.cone.position.copy(this.lead.position);
-    this.cone.scale.set(15, 1.9, 1.9);
-    this.cone.rotation.z = -0.8;
-    this.blink.position.set(-4.6, 2.9, 0);
-    scene.add(this.heli.group, this.fires.points);
-  }
-
-  resize(aspect: number): void {
-    this.wide = aspect;
-  }
-
-  fit(height: number): void {
-    this.fires.fit(height, FOV);
-  }
-
-  update(dt: number, time: number): void {
-    const { camera, pointer } = this.stage;
-    camera.position.set(pointer.x * 0.5, 2 + pointer.y * 0.2, 12);
-    camera.lookAt(pointer.x, 2.4, -10);
-    const { group, rotor } = this.heli;
-    group.position.set(
-      this.wide * 3 + Math.sin(time * 0.25) * 0.8,
-      1.6 + Math.sin(time * 0.6) * 0.35,
-      -4,
-    );
-    group.rotation.set(Math.sin(time * 0.5) * 0.05, 0.55 + Math.sin(time * 0.17) * 0.15, -0.1);
-    rotor.rotation.y += dt * 26;
-    (this.cone.material as THREE.ShaderMaterial).uniforms.power!.value = 1.3;
-    this.blink.intensity = time % 1.2 < 0.12 ? 1.6 : 0;
-    // V meste dohoria posledné ohne.
-    [-17, -4, 21].forEach((x, i) => {
-      if (Math.random() < dt * 9)
-        this.fires.add('smoke', [x, -2.5, -24 - i * 7], [0.5, 1.5, 0], 2.6, 6, 3.6);
-      if (Math.random() < dt * 14)
-        this.fires.add('fire', [x + Math.random(), -3, -23 - i * 7], [0, 1.2, 0], 1.3, 0.8, 0.5);
-    });
-    this.fires.update(dt);
-  }
-}
-
 /** Trojrozmerné obrazovky mimo hry: úvod, denné mesto, obchod, prehra a výhra. */
 export class Stage {
   readonly camera = new THREE.PerspectiveCamera(FOV, 1, 0.05, 90);
@@ -692,6 +473,7 @@ export class Stage {
 
   victory(host: HTMLElement): void {
     this.dawn ??= new Dawn(this);
+    this.dawn.reset();
     this.show(this.dawn, host);
   }
 
@@ -725,7 +507,6 @@ export class Stage {
     this.gl.setSize(w, h);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
-    this.dawn?.fit(h * ratio);
     this.now?.resize(w / h);
   }
 

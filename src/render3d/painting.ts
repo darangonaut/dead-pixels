@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import backPicture from '@/assets/back.webp';
+import dawnPicture from '@/assets/dawn.webp';
+import heliPicture from '@/assets/heli.webp';
 import overPicture from '@/assets/over.webp';
 import streetPicture from '@/assets/street.webp';
 
@@ -26,9 +28,8 @@ const NOISE = /* glsl */ `
   float ember(vec3 c) { return smoothstep(0.12, 0.4, c.r - c.b) * smoothstep(0.2, 0.5, c.r); }
 `;
 
-/** Kresba na obdĺžniku obrazovky; `box` je stred a polovičná veľkosť v súradniciach -1 až 1. */
-function layer(
-  url: string,
+/** Obdĺžnik na obrazovke; `box` je stred a polovičná veľkosť v súradniciach -1 až 1, `turn` natočenie. */
+function sheet(
   uniforms: Record<string, THREE.IUniform>,
   fragment: string,
 ): THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial> {
@@ -38,12 +39,23 @@ function layer(
     depthTest: false,
     depthWrite: false,
     vertexShader: /* glsl */ `
-      uniform vec4 box; varying vec2 at;
-      void main() { at = uv; gl_Position = vec4(box.xy + position.xy * box.zw, 0.0, 1.0); }`,
+      uniform vec4 box; uniform float turn, aspect; varying vec2 at;
+      void main() {
+        at = uv;
+        vec2 p = position.xy * box.zw * vec2(aspect, 1.0);
+        p = mat2(cos(turn), sin(turn), -sin(turn), cos(turn)) * p;
+        gl_Position = vec4(box.xy + p / vec2(aspect, 1.0), 0.0, 1.0);
+      }`,
     fragmentShader: NOISE + fragment,
   });
   const mesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), material);
   mesh.frustumCulled = false;
+  return mesh;
+}
+
+/** Kresba na takom obdĺžniku. Kým sa nenačíta, nevidno ju. */
+function layer(url: string, uniforms: Record<string, THREE.IUniform>, fragment: string) {
+  const mesh = sheet(uniforms, fragment);
   mesh.visible = false;
   const map = new THREE.TextureLoader().load(url, () => (mesh.visible = true));
   map.colorSpace = THREE.SRGBColorSpace;
@@ -240,5 +252,138 @@ export class Fallen {
     // Pomalé priblíženie k ležiacemu.
     cover(u.aspect.value, 1.03 + 0.05 * (1 - Math.exp(-this.age / 14)), u.crop.value);
     u.drift.value.set(pointer.x * 0.008, pointer.y * 0.004);
+  }
+}
+
+/** Vrtuľník na kresbe: hlava rotora a zadný rotor (0 až 1, y nahor), dĺžka listov v šírkach kresby. */
+const ROTOR = { x: 0.566, y: 0.891, long: 0.56, flat: 0.036 };
+const TAIL = { x: 0.066, y: 0.706, long: 0.062 };
+/** Ako dlho prilieta (s). */
+const ARRIVE = 5;
+
+/** Točiace sa listy: rozmazaný kruh, ktorý vidno zboku ako elipsu. */
+const BLADES = /* glsl */ `
+  uniform float time, speed; varying vec2 at;
+  void main() {
+    vec2 q = at * 2.0 - 1.0;
+    float r = length(q);
+    float blade = pow(abs(cos(atan(q.y, q.x) - time * speed)), 26.0);
+    float disc = smoothstep(1.0, 0.94, r) * smoothstep(0.02, 0.12, r);
+    float rim = smoothstep(0.9, 0.97, r) * smoothstep(1.0, 0.97, r);
+    vec3 color = mix(vec3(0.012, 0.014, 0.02), vec3(0.5, 0.2, 0.07), rim * 0.6);
+    gl_FragColor = vec4(color, disc * (0.16 + 0.68 * blade + 0.16 * rim));
+    #include <colorspace_fragment>
+  }`;
+
+/** Výhra: nad mestom vychádza slnko a vrtuľník odváža hrdinu. */
+export class Dawn {
+  readonly scene = new THREE.Scene();
+  private readonly shared = { time: { value: 0 }, aspect: { value: 1 }, turn: { value: 0 } };
+  private readonly city = {
+    time: this.shared.time,
+    aspect: this.shared.aspect,
+    box: { value: new THREE.Vector4(0, 0, 1, 1) },
+    crop: { value: new THREE.Vector2(1, 1) },
+    hold: { value: new THREE.Vector2(0.6, 0.55) },
+    drift: { value: new THREE.Vector2() },
+  };
+  private readonly body = { ...this.shared, box: { value: new THREE.Vector4(0, 0, 1, 1) } };
+  private readonly rotor = {
+    ...this.shared,
+    box: { value: new THREE.Vector4(0, 0, 1, 1) },
+    speed: { value: 21 },
+  };
+  private readonly tail = {
+    ...this.shared,
+    box: { value: new THREE.Vector4(0, 0, 1, 1) },
+    speed: { value: 33 },
+  };
+  private readonly heli = layer(
+    heliPicture,
+    this.body,
+    /* glsl */ `
+    uniform sampler2D picture; varying vec2 at;
+    void main() {
+      vec4 art = texture2D(picture, at);
+      gl_FragColor = vec4(art.rgb * 0.85, art.a);
+      #include <colorspace_fragment>
+    }`,
+  );
+  private readonly blades = [sheet(this.tail, BLADES), sheet(this.rotor, BLADES)];
+  private age = 0;
+
+  constructor(private readonly eye: Eye) {
+    const city = layer(
+      dawnPicture,
+      this.city,
+      COVER +
+        /* glsl */ `
+      float near(vec2 uv, vec2 spot, float size) { return smoothstep(size, 0.0, length((uv - spot) * vec2(1.5, 1.0))); }
+      // Stĺpec dymu nad ohňom sa hore rozširuje a uhýba doprava.
+      float smoke(vec2 uv, vec2 fire) {
+        vec2 p = uv - fire;
+        return smoothstep(0.0, 0.05, p.y) * smoothstep(0.3, 0.12, p.y) * smoothstep(0.05, 0.0, abs(p.x - p.y * 0.12));
+      }
+      void main() {
+        vec2 uv = place(at);
+        vec2 a = vec2(0.273, 0.53), b = vec2(0.557, 0.513), c = vec2(0.808, 0.513);
+        float rise = max(smoke(uv, a), max(smoke(uv, b), smoke(uv, c)));
+        vec2 puff = uv * 26.0 - vec2(0.0, time * 1.1);
+        uv += rise * 0.007 * (vec2(cloud(puff), cloud(puff + 7.0)) - 0.5);
+        vec3 art = texture2D(picture, uv).rgb;
+        float fire = near(uv, a, 0.045) + near(uv, b, 0.03) + near(uv, c, 0.03);
+        vec3 color = art * (1.0 + fire * ember(art) * 0.7 * sin(time * 9.0) * sin(time * 6.1));
+        color += vec3(0.5, 0.16, 0.04) * fire * (0.12 + 0.05 * sin(time * 8.0));
+        // Slnko dýcha a hmla sa vlečie medzi domami.
+        color += vec3(1.0, 0.42, 0.12) * near(uv, vec2(0.665, 0.53), 0.3) * (0.1 + 0.03 * sin(time * 0.7));
+        float mist = cloud(uv * vec2(5.0, 11.0) + vec2(time * 0.06, 0.0)) * cloud(uv * vec2(11.0, 19.0) - vec2(time * 0.09, 0.0));
+        float band = smoothstep(0.1, 0.35, uv.y) * smoothstep(0.55, 0.42, uv.y) * smoothstep(0.15, 0.4, uv.x);
+        color += vec3(0.16, 0.15, 0.17) * mist * band;
+        gl_FragColor = vec4(color, 1.0);
+        #include <colorspace_fragment>
+      }`,
+    );
+    this.heli.renderOrder = 1;
+    this.blades.forEach((one) => {
+      one.renderOrder = 2;
+      one.visible = false;
+    });
+    this.scene.add(city, this.heli, ...this.blades);
+  }
+
+  /** Pri každom otvorení priletí odznova. */
+  reset(): void {
+    this.age = 0;
+  }
+
+  resize(aspect: number): void {
+    this.shared.aspect.value = aspect;
+    cover(aspect, 1.05, this.city.crop.value);
+  }
+
+  update(dt: number, time: number): void {
+    const { pointer } = this.eye;
+    const { aspect, turn } = this.shared;
+    this.shared.time.value = time;
+    // Prílet sa počíta, až keď je čo ukázať.
+    if (this.heli.visible) this.age += dt;
+    for (const one of this.blades) one.visible = this.heli.visible;
+    const left = (1 - Math.min(1, this.age / ARRIVE)) ** 3;
+    this.city.drift.value.set(pointer.x * 0.008, pointer.y * 0.005);
+
+    const high = Math.min(0.56, aspect.value * 0.33) * (1 - left * 0.45);
+    const wide = (high * WIDE) / aspect.value;
+    const x = 0.42 - left * 2 + Math.sin(time * 0.45) * 0.015 - pointer.x * 0.015;
+    const y = 0.3 + left * 0.25 + Math.sin(time * 0.9) * 0.018 - pointer.y * 0.01;
+    // V rýchlosti sa predkloní, na mieste sa len kolíše.
+    turn.value = -left * 0.16 + Math.sin(time * 0.7) * 0.014;
+    this.body.box.value.set(x, y, wide, high);
+    const [cos, sin] = [Math.cos(turn.value), Math.sin(turn.value)];
+    const put = (box: THREE.Vector4, at: { x: number; y: number }, w: number, h: number) => {
+      const [dx, dy] = [(at.x * 2 - 1) * high * WIDE, (at.y * 2 - 1) * high];
+      box.set(x + (dx * cos - dy * sin) / aspect.value, y + dx * sin + dy * cos, w, h);
+    };
+    put(this.rotor.box.value, ROTOR, wide * 2 * ROTOR.long, high * 2 * WIDE * ROTOR.flat);
+    put(this.tail.box.value, TAIL, wide * 2 * TAIL.long, high * 2 * WIDE * TAIL.long);
   }
 }

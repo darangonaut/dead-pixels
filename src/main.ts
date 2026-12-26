@@ -976,3 +976,11 @@ if (asked.has('debug') && asked.has('shop')) {
   title.stop();
   openShop(carry, level);
 }
+// Ladenie: `?debug&victory` otvorí rovno výhru. Bez rozohranej hry nekonečný režim nespustí.
+if (asked.has('debug') && asked.has('victory')) {
+  $('.victory-stats').textContent = t('victoryStats', { kills: 0, score: 0 });
+  start.hidden = true;
+  title.stop();
+  victory.hidden = false;
+  void backdrop(victory);
+}

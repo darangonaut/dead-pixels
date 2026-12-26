@@ -19,7 +19,7 @@ export const LIT = new THREE.MeshLambertMaterial({ vertexColors: true });
 export const GLOW = new THREE.MeshBasicMaterial({ vertexColors: true });
 
 /** Vyblednutá, špinavá farba. Sýte odtiene robia z hranatých modelov hračky. */
-function grim(color: number): THREE.Color {
+export function grim(color: number): THREE.Color {
   const c = new THREE.Color(color);
   const hsl = c.getHSL({ h: 0, s: 0, l: 0 }, THREE.SRGBColorSpace);
   // Krv a varovná červená ostanú sýte, nech ich vidno.
@@ -129,16 +129,27 @@ export class Kit {
 export const shade = (color: number, k: number): number =>
   new THREE.Color(color).multiplyScalar(k).getHex();
 
-/** Nepravidelná kaluž s výbežkami, polomer asi 1. */
+/** Nepravidelná kaluž s lalokmi a pár odstreknutými kvapkami, polomer asi 1. */
 export function splat(seed = 0): THREE.BufferGeometry {
-  const n = 11;
-  const points = Array.from({ length: n }, (_, i) => {
-    const noise = Math.abs(Math.sin((i + 1) * 12.9898 + seed * 78.233) * 43758.5453) % 1;
-    const r = 0.55 + noise * 0.45;
-    const a = (i / n) * Math.PI * 2;
-    return new THREE.Vector2(Math.cos(a) * r, Math.sin(a) * r * 0.8);
-  });
-  // Zaoblené laloky: ostré hroty vyzerali ako hviezdy.
-  const shape = new THREE.Shape(new THREE.SplineCurve([...points, points[0]!]).getPoints(26));
-  return new THREE.ShapeGeometry(shape).rotateX(-Math.PI / 2);
+  const noise = (i: number) =>
+    Math.abs(Math.sin((i + 1) * 12.9898 + seed * 78.233) * 43758.5453) % 1;
+  const blob = (x: number, z: number, size: number, steps: number, rough: number) => {
+    const points = Array.from({ length: steps }, (_, i) => {
+      const a = (i / steps) * Math.PI * 2;
+      const wave =
+        Math.sin(a * 2 + noise(1) * 6) * 0.5 +
+        Math.sin(a * 3 + noise(2) * 6) * 0.35 +
+        Math.sin(a * 5 + noise(3) * 6) * 0.3;
+      const r = size * (1 + wave * rough);
+      return new THREE.Vector2(x + Math.cos(a) * r, z + Math.sin(a) * r * 0.85);
+    });
+    return new THREE.Shape(points);
+  };
+  const shapes = [blob(0, 0, 0.66, 30, 0.3)];
+  for (const i of [0, 1, 2]) {
+    const a = noise(4 + i) * Math.PI * 2;
+    const r = 0.86 + noise(7 + i) * 0.2;
+    shapes.push(blob(Math.cos(a) * r, Math.sin(a) * r, 0.05 + noise(10 + i) * 0.07, 7, 0.1));
+  }
+  return new THREE.ShapeGeometry(shapes).rotateX(-Math.PI / 2);
 }

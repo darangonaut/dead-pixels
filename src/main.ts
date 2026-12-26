@@ -165,7 +165,16 @@ async function toggleStyle(): Promise<void> {
     if (solid && shopCarry) (await loadStage())?.shop(done, shopCarry);
     else stage?.stop();
     renderShop();
-  } else if (!game) void showTitle();
+  } else {
+    const screen = [over, victory, dailyScreen].find((one) => !one.hidden);
+    if (solid && screen) {
+      title.stop();
+      void backdrop(screen);
+    } else {
+      if (screen) stage?.stop();
+      if (!game) void showTitle();
+    }
+  }
   if (game && renderer) {
     const current = game;
     renderer.destroy();
@@ -221,6 +230,18 @@ async function loadStage(): Promise<Stage | null> {
   }
   return stage;
 }
+/** Scéna za obrazovkou, ak je 3D vzhľad zapnutý a obrazovka je ešte otvorená. */
+async function backdrop(screen: HTMLElement): Promise<void> {
+  if (!solid) return;
+  const view = await loadStage();
+  if (!view || !solid || screen.hidden) return;
+  if (screen === over) view.over(over);
+  else if (screen === victory) view.victory(victory);
+  else void view.title(screen);
+}
+/** Scéna zakrýva celú hru, tá sa pod ňou nemusí kresliť. */
+const covered = () => solid && !!document.querySelector('.screen > .stage');
+
 async function showTitle(): Promise<void> {
   if (!solid) {
     stage?.stop();
@@ -423,6 +444,7 @@ function showDaily(): void {
   toast.classList.remove('show');
   banner.classList.remove('show');
   dailyScreen.hidden = false;
+  void backdrop(dailyScreen);
 }
 
 $('.daily').addEventListener('click', showDaily);
@@ -451,6 +473,7 @@ $('.daily-share').addEventListener('click', () => {
 $('.daily-menu').addEventListener('click', () => {
   dailyScreen.hidden = true;
   start.hidden = false;
+  if (solid) void showTitle();
   renderTexts();
 });
 
@@ -753,7 +776,7 @@ function updateHud(g: Game): void {
     horde !== null
       ? t('hordeLeft', { n: horde })
       : `${t('level', { n: g.level })} · ${t('section', { i: roomIndex + 1, n: g.map.rooms.length })}`;
-  const key = `${p.hp}|${p.weapon}|${ammoText}|${waveText}|${g.kills}|${g.score}|${g.lives}|${g.cash}|${p.grenades}|${battery}|${getLanguage()}`;
+  const key = `${p.hp}|${p.weapon}|${ammoText}|${waveText}|${g.kills}|${g.score}|${g.lives}|${g.cash}|${p.grenades}|${battery}|${solid && !!stage}|${getLanguage()}`;
   if (key === lastHud) return;
   lastHud = key;
   hpFill.style.width = `${(p.hp / g.maxHp) * 100}%`;
@@ -763,7 +786,8 @@ function updateHud(g: Game): void {
   waveLabel.textContent = waveText;
   livesEl.textContent = '♥'.repeat(Math.max(0, g.lives));
   stats.textContent = `${t('kills')} ${g.kills} · ${t('score')} ${g.score}`;
-  grenadesEl.textContent = `💣 ${p.grenades}`;
+  if (solid && stage) grenadesEl.replaceChildren(stage.icon('grenades'), String(p.grenades));
+  else grenadesEl.textContent = `💣 ${p.grenades}`;
   cashEl.textContent = `${g.cash} $`;
 }
 
@@ -814,6 +838,7 @@ function react(events: GameEvent[], g: Game): void {
       setTimeout(() => {
         $('.victory-stats').textContent = t('victoryStats', { kills: g.kills, score: g.score });
         victory.hidden = false;
+        void backdrop(victory);
         showTouchButtons(false);
         bossBar.hidden = true;
         // Nekonečný režim pokračuje s výbavou — obchod pred ním.
@@ -877,6 +902,7 @@ function react(events: GameEvent[], g: Game): void {
           ? t('newBest')
           : `${t('best')}: ${Math.max(best, g.score)}`;
         over.hidden = false;
+        void backdrop(over);
         showTouchButtons(false);
         renderTexts();
       }, 1200);
@@ -913,7 +939,7 @@ function frame(now: number): void {
         react(events, game);
       }
     }
-    r.render(dt);
+    if (!covered()) r.render(dt);
     sound.night(game.zombies, game.player, dt);
     sound.setIntensity(game.boss ? 2 : game.hordeRemaining !== null ? 1 : 0);
     updateHud(game);

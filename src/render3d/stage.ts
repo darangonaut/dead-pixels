@@ -3,10 +3,11 @@ import type { Carry } from '@/game/game';
 import type { ShopItemId } from '@/game/shop';
 import { WEAPON_ORDER } from '@/game/weapons';
 import { addCar } from './car';
-import { type Figure, hero, MOODS, warmUp, zombie } from './figures';
+import { type Figure, helicopter, hero, MOODS, warmUp, zombie } from './figures';
 import { Fire } from './fire';
 import { goods, weapon } from './gear';
-import { Kit, splat } from './kit';
+import { BLOOD, Gore, POOL } from './gore';
+import { Kit, LIT, splat } from './kit';
 
 const FOV = 40;
 /** Po tomto čase bez pohybu myši baterka blúdi sama (s). */
@@ -353,7 +354,8 @@ class Hideout implements Set3D {
   readonly scene = new THREE.Scene();
   private readonly plain = hero(WEAPON_ORDER);
   private armoured: ReturnType<typeof hero> | null = null;
-  private readonly bulb = new THREE.PointLight(0xffb566, 26, 14, 1.5);
+  private readonly bulb = new THREE.PointLight(0xffd3a0, 15, 14, 1.3);
+  private readonly fill = new THREE.PointLight(0xb8c4d8, 5, 5, 1.2);
   private readonly cord = new THREE.Group();
   private readonly torch = new THREE.SpotLight(0xffe2ae, 0, 9, 0.42, 0.7, 1);
   private readonly cone = beam();
@@ -478,6 +480,9 @@ class Hideout implements Set3D {
     this.cord.add(wire, glass, this.bulb);
     this.cord.position.set(1.05, 4.35, 0.95);
     room.add(this.cord, lamp(0x5a80b8, 7, 6, [-1.75, 1.9, -3]));
+    // Žiarovka visí nad hlavou; bez svetla spredu by trup ostal v tme.
+    room.add(this.fill);
+    this.fill.position.set(0.1, 1.15, 2.5);
     scene.add(this.plain.figure.root, this.torch, this.torch.target, this.cone);
   }
 
@@ -526,7 +531,7 @@ class Hideout implements Set3D {
     const swing = Math.sin(time * 1.25) * 0.11;
     this.cord.rotation.set(Math.sin(time * 0.9) * 0.05, 0, swing);
     const dim = Math.sin(time * 0.9) + Math.sin(time * 5.1) > 1.9 ? 0.35 : 1;
-    this.bulb.intensity = 21 * dim;
+    this.bulb.intensity = 12 * dim;
 
     const { figure } = this.player;
     figure.root.position.x = this.plain.figure.root.position.x;
@@ -556,7 +561,202 @@ class Hideout implements Set3D {
   }
 }
 
-/** Trojrozmerné obrazovky mimo hry: úvod a obchod medzi úrovňami. */
+/** Koniec: hrdina leží, baterka mu vypadla a v jej svetle stoja tí, čo ho dostali. */
+class Fallen implements Set3D {
+  readonly scene = new THREE.Scene();
+  private readonly torch = new THREE.SpotLight(0xffdfae, 90, 26, 0.5, 0.8, 1.1);
+  private readonly cone = beam();
+  private readonly gore = new Gore();
+  private readonly crowd: { figure: Figure; x: number; z: number; step: number }[] = [];
+
+  constructor(private readonly stage: Stage) {
+    const { scene } = this;
+    scene.background = new THREE.Color(0x020304);
+    scene.fog = new THREE.FogExp2(0x030406, 0.09);
+    scene.add(new THREE.HemisphereLight(0x51648c, 0x08080c, 0.3), lamp(0x7f96bc, 5, 8, [-2, 3, 1]));
+    const road = new THREE.Mesh(
+      new THREE.PlaneGeometry(40, 40).rotateX(-Math.PI / 2).translate(0, 0, -12),
+      new THREE.MeshStandardMaterial({
+        color: 0x34363c,
+        map: grunge(512, 8, 80, 210),
+        roughnessMap: grunge(256, 4, 30, 255),
+        roughness: 0.8,
+      }),
+    );
+    road.receiveShadow = true;
+    scene.add(road, this.gore.group);
+
+    const { figure } = hero(['pistol']);
+    figure.hold('crowbar');
+    figure.relax(7);
+    figure.eyes.visible = false;
+    figure.tilt.rotation.z = Math.PI / 2;
+    figure.tilt.position.y = 0.17;
+    figure.root.position.set(-0.55, 0, 0.9);
+    figure.root.rotation.y = 0.25;
+    scene.add(figure.root);
+    const dropped = weapon('pistol');
+    dropped.position.set(0.35, 0.03, 1.75);
+    dropped.rotation.set(Math.PI / 2, 0, 0.7);
+    scene.add(dropped);
+
+    const from = new THREE.Vector3(0.55, 0.09, 1.35);
+    const to = new THREE.Vector3(1.1, 0.75, -6);
+    const dir = to.clone().sub(from).normalize();
+    this.torch.position.copy(from);
+    this.torch.target.position.copy(to);
+    this.torch.castShadow = true;
+    this.torch.shadow.mapSize.set(1024, 1024);
+    this.torch.shadow.camera.near = 0.3;
+    this.torch.shadow.bias = -0.002;
+    this.cone.position.copy(from);
+    this.cone.scale.set(9, 3.4, 3.4);
+    this.cone.quaternion.setFromUnitVectors(new THREE.Vector3(1, 0, 0), dir);
+    const body = new Kit(true)
+      .add(new THREE.CylinderGeometry(0.03, 0.022, 0.2, 14).rotateZ(-Math.PI / 2), 0x1d1f22)
+      .mesh();
+    body.position.copy(from).addScaledVector(dir, -0.1);
+    body.quaternion.copy(this.cone.quaternion);
+    scene.add(this.torch, this.torch.target, this.cone, body);
+
+    const kinds = ['walker', 'runner', 'brute', 'walker', 'spitter', 'walker', 'exploder'] as const;
+    kinds.forEach((kind, i) => {
+      const figure = zombie(kind, i * 3.7 + 1);
+      const one = {
+        figure,
+        x: [-1.6, 0.5, 2.3, 1.4, -0.6, 3.4, -2.9][i]!,
+        z: [-2.6, -2.9, -4.4, -6, -5.4, -7, -5][i]!,
+        step: rand(i) * 2,
+      };
+      figure.root.rotation.y = Math.atan2(-(0.9 - one.z), -0.4 - one.x);
+      scene.add(figure.root);
+      this.crowd.push(one);
+    });
+  }
+
+  /** Kaluž sa pri každom otvorení rozlieva odznova. */
+  reset(): void {
+    this.gore.stain(-1.35, 1.05, 1.25, BLOOD, POOL, 0.22, 0.4);
+    this.crowd.forEach((one, i) => (one.z = [-2.6, -2.9, -4.4, -6, -5.4, -7, -5][i]! - 2.2));
+  }
+
+  resize(): void {}
+
+  update(dt: number, time: number): void {
+    const { camera, pointer } = this.stage;
+    camera.position.set(-0.2 + pointer.x * 0.1, 0.62 + Math.sin(time * 0.5) * 0.01, 4.4);
+    camera.lookAt(0.05 + pointer.x * 0.15, 1.02, -3);
+    this.gore.update(dt);
+    const flicker = Math.sin(time * 1.3) + Math.sin(time * 5.7) > 1.7 ? 0.2 : 1;
+    this.torch.intensity = 90 * flicker;
+    (this.cone.material as THREE.ShaderMaterial).uniforms.power!.value = flicker * 1.6;
+    this.crowd.forEach((one, i) => {
+      // Dôjdu k nemu a zostanú sa kolísať.
+      const goal = [-2.6, -2.9, -4.4, -6, -5.4, -7, -5][i]!;
+      const pace = Math.min(1, Math.max(0, goal - one.z));
+      one.z += pace * dt * 0.6;
+      one.step += pace * dt * 1.1;
+      const { figure } = one;
+      figure.root.position.set(one.x, 0, one.z);
+      figure.walk(one.step, 0.1 + 0.3 * pace);
+      figure.tilt.rotation.set(Math.sin(time * 0.8 + i) * 0.05, 0, -0.04);
+      figure.bones[2]!.rotation.x = Math.sin(time * 0.6 + i * 2) * 0.16;
+    });
+  }
+}
+
+/** Výhra: vrtuľník odlieta nad mesto, za ktorým začína svitať. */
+class Dawn implements Set3D {
+  readonly scene = new THREE.Scene();
+  private readonly heli = helicopter();
+  private readonly fires = new Fire();
+  private readonly lead = new THREE.SpotLight(0xfff0d0, 900, 60, 0.13, 0.7, 1.2);
+  private readonly cone = beam();
+  private readonly blink = lamp(0xff2a20, 0, 6, [0, 0, 0]);
+  private wide = 1.6;
+
+  constructor(private readonly stage: Stage) {
+    const { scene } = this;
+    scene.fog = new THREE.FogExp2(0x2a1c1c, 0.013);
+    const canvas = document.createElement('canvas');
+    [canvas.width, canvas.height] = [8, 512];
+    const ctx = canvas.getContext('2d')!;
+    const sky = ctx.createLinearGradient(0, 0, 0, 512);
+    [
+      [0, '#04060c'],
+      [0.35, '#0e1220'],
+      [0.52, '#2b2029'],
+      [0.62, '#6a3426'],
+      [0.68, '#b0602c'],
+      [1, '#2a1a18'],
+    ].forEach(([at, color]) => sky.addColorStop(at as number, color as string));
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, 8, 512);
+    scene.background = new THREE.CanvasTexture(canvas);
+    (scene.background as THREE.Texture).colorSpace = THREE.SRGBColorSpace;
+    scene.add(new THREE.HemisphereLight(0x3c4866, 0x1a0e0a, 0.7));
+    const sun = new THREE.DirectionalLight(0xff9a50, 2.2);
+    sun.position.set(6, 3, -14);
+    scene.add(sun);
+
+    const kit = new Kit();
+    const lit = new Kit(true);
+    for (let i = 0; i < 80; i++) {
+      const z = -14 - rand(i + 7) * 50;
+      const x = (rand(i + 60) - 0.5) * 90;
+      const high = 3 + rand(i + 130) * 8 + (rand(i + 200) > 0.88 ? 7 : 0);
+      const wide = 3 + rand(i + 260) * 4;
+      kit.soft(0x2c2a2e, wide, high, wide, x, -9, z, 0.15);
+      if (rand(i + 5) > 0.5) kit.tube(0x26262a, 0.05, 2.2, x + 0.6, high - 9, z, 6);
+      if (rand(i + 90) > 0.7) kit.soft(0x2a282a, 1.1, 1, 1.1, x - 0.7, high - 9.05, z, 0.1);
+      if (rand(i + 33) > 0.86)
+        lit.soft(0x9a5a1e, 0.35, 0.5, 0.05, x, high - 11, z + wide / 2 + 0.03, 0.02);
+    }
+    scene.add(kit.mesh(LIT, false), lit.mesh(undefined, false));
+    this.heli.group.add(this.lead, this.lead.target, this.cone, this.blink);
+    this.lead.position.set(1.4, 0.9, 0);
+    this.lead.target.position.set(7, -5, 0);
+    this.cone.position.copy(this.lead.position);
+    this.cone.scale.set(15, 1.9, 1.9);
+    this.cone.rotation.z = -0.8;
+    this.blink.position.set(-4.6, 2.9, 0);
+    scene.add(this.heli.group, this.fires.points);
+  }
+
+  resize(aspect: number): void {
+    this.wide = aspect;
+  }
+
+  fit(height: number): void {
+    this.fires.fit(height, FOV);
+  }
+
+  update(dt: number, time: number): void {
+    const { camera, pointer } = this.stage;
+    camera.position.set(pointer.x * 0.5, 2 + pointer.y * 0.2, 12);
+    camera.lookAt(pointer.x, 2.4, -10);
+    const { group, rotor } = this.heli;
+    group.position.set(
+      this.wide * 3 + Math.sin(time * 0.25) * 0.8,
+      1.6 + Math.sin(time * 0.6) * 0.35,
+      -4,
+    );
+    group.rotation.set(Math.sin(time * 0.5) * 0.05, 0.55 + Math.sin(time * 0.17) * 0.15, -0.1);
+    rotor.rotation.y += dt * 26;
+    (this.cone.material as THREE.ShaderMaterial).uniforms.power!.value = 1.3;
+    this.blink.intensity = time % 1.2 < 0.12 ? 14 : 0;
+    // V meste dohoria posledné ohne.
+    [-17, -4, 21].forEach((x, i) => {
+      if (Math.random() < dt * 9)
+        this.fires.add('smoke', [x, -2.5, -24 - i * 7], [0.5, 1.5, 0], 2.6, 6, 3.6);
+      if (Math.random() < dt * 14)
+        this.fires.add('fire', [x + Math.random(), -3, -23 - i * 7], [0, 1.2, 0], 1.3, 0.8, 0.5);
+    });
+    this.fires.update(dt);
+  }
+}
+
+/** Trojrozmerné obrazovky mimo hry: úvod, denné mesto, obchod, prehra a výhra. */
 export class Stage {
   readonly camera = new THREE.PerspectiveCamera(FOV, 1, 0.05, 90);
   readonly pointer = { x: 0, y: 0, fresh: false };
@@ -564,6 +764,8 @@ export class Stage {
   private readonly icons = new Map<string, HTMLCanvasElement>();
   private street: Street | null = null;
   private hideout: Hideout | null = null;
+  private fallen: Fallen | null = null;
+  private dawn: Dawn | null = null;
   private now: Set3D | null = null;
   private host: HTMLElement | null = null;
   private raf = 0;
@@ -601,6 +803,17 @@ export class Stage {
     this.hideout?.look(carry);
   }
 
+  over(host: HTMLElement): void {
+    this.fallen ??= new Fallen(this);
+    this.fallen.reset();
+    this.show(this.fallen, host);
+  }
+
+  victory(host: HTMLElement): void {
+    this.dawn ??= new Dawn(this);
+    this.show(this.dawn, host);
+  }
+
   private show(scene: Set3D, host: HTMLElement): void {
     this.host = host;
     this.now = scene;
@@ -633,6 +846,7 @@ export class Stage {
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.street?.fit(h * ratio);
+    this.dawn?.fit(h * ratio);
     this.now?.resize(w / h);
   }
 

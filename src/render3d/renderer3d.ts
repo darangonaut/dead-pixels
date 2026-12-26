@@ -13,7 +13,7 @@ import {
 import { WEAPON_ORDER } from '@/game/weapons';
 import type { View } from '@/render/view';
 import { buildCity, type City } from './city';
-import { helicopter, hero, MOODS, pickup, survivor, zombie, type Figure } from './figures';
+import { helicopter, hero, MOODS, pickup, prepare, survivor, zombie, type Figure } from './figures';
 import { GLOW, Kit, U, splat } from './kit';
 
 const FOV = 28;
@@ -24,7 +24,7 @@ const DISTANCE = 40;
 const AIM = 0.9;
 const TORCH_BACK = 1.5;
 /** Svetlo do diaľky slabne, na konci kužeľa sú už len obrysy. */
-const TORCH_DECAY = 0.55;
+const TORCH_DECAY = 0.75;
 const MIST = 26;
 const LAMPS = 10;
 const FLASHES = 3;
@@ -126,14 +126,15 @@ export class Renderer3D implements View {
 
   async init(host: HTMLElement): Promise<void> {
     this.host = host;
+    prepare();
     const { map, player: p } = this.game;
     this.gl.shadowMap.enabled = true;
     this.gl.shadowMap.type = THREE.PCFShadowMap;
     this.gl.setPixelRatio(Math.min(1.5, window.devicePixelRatio || 1));
     this.scene.background = new THREE.Color(0x020308);
     // Mesačné svetlo: tvary mesta treba tušiť aj tam, kam nesvieti baterka.
-    this.scene.add(new THREE.HemisphereLight(0x5a6c94, 0x14121c, 0.2));
-    const moon = new THREE.DirectionalLight(0x7c92c4, 0.13);
+    this.scene.add(new THREE.HemisphereLight(0x5a6c94, 0x0c0b12, 0.085));
+    const moon = new THREE.DirectionalLight(0x7c92c4, 0.06);
     moon.position.set(-6, 10, 4);
     this.scene.add(moon);
 
@@ -154,12 +155,12 @@ export class Renderer3D implements View {
     this.lampLights = Array.from({ length: LAMPS }, () => new THREE.PointLight(tint, 0, 9, 0.6));
     this.flashLights = Array.from(
       { length: FLASHES },
-      () => new THREE.PointLight(0xffd080, 0, 14, 0),
+      () => new THREE.PointLight(0xffd080, 0, 14, 0.7),
     );
     this.scene.add(...this.lampLights, ...this.flashLights);
     this.lamps = map.lamps.map((l, i) => {
       const hash = Math.abs(Math.sin(i * 12.9898 + map.width) * 43758.5453) % 1;
-      return { x: l.x * U, z: l.y * U, on: hash < 0.6, flicker: hash < 0.3 };
+      return { x: l.x * U, z: l.y * U, on: hash < 0.42, flicker: hash < 0.26 };
     });
 
     this.bitMesh = new THREE.InstancedMesh(
@@ -233,7 +234,7 @@ export class Renderer3D implements View {
       map: new THREE.CanvasTexture(canvas),
       color: 0x8a94a4,
       transparent: true,
-      opacity: 0.34,
+      opacity: 0.24,
       depthWrite: false,
     });
     for (let i = 0; i < MIST; i++) {
@@ -487,10 +488,10 @@ export class Renderer3D implements View {
     figure.root.position.set(x * U, 0, y * U);
     // Padá dozadu, v smere zásahu.
     figure.root.rotation.y = -(angle + Math.PI);
-    figure.eyes!.visible = false;
+    figure.eyes.visible = false;
     figure.mood(MOODS.dead);
-    figure.walk(0.5, 0.25);
     this.scene.add(figure.root);
+    figure.relax(x + y);
     const slide = heavy ? 4 : 9 + Math.random() * 4;
     this.falls.push({ figure, vx: Math.cos(angle) * slide, vz: Math.sin(angle) * slide, age: 0 });
     if (kind === 'boss') this.freeze = Math.max(this.freeze, 0.35);
@@ -560,7 +561,7 @@ export class Renderer3D implements View {
     for (const [id, mesh] of guns) mesh.visible = id === p.weapon;
     this.swing = Math.max(0, this.swing - dt);
     figure.arms.rotation.y = this.swing > 0 ? 1.2 - (this.swing / 0.16) * 2.2 : 0;
-    figure.eyes!.visible = p.light;
+    figure.eyes.visible = p.light;
     this.hurt = Math.max(0, this.hurt - dt);
     figure.mood(this.hurt > 0 ? MOODS.windup : MOODS.normal);
   }
@@ -587,6 +588,7 @@ export class Renderer3D implements View {
     for (const [id, figure] of this.zombies)
       if (!alive.has(id)) {
         this.scene.remove(figure.root);
+        figure.dispose();
         this.zombies.delete(id);
       }
   }
@@ -600,12 +602,12 @@ export class Renderer3D implements View {
     tilt.position.y = 0;
     const lying = z.state === 'lying';
     // Oči svietia len tomu, kto o hráčovi vie; ležiaci sa nesmie prezradiť.
-    eyes!.visible = z.aware && !lying && z.blind <= 0;
+    eyes.visible = z.aware && !lying && z.blind <= 0;
     figure.walk(z.step, z.kind === 'runner' ? 0.9 : 0.5);
     // Chodci jednu nohu vlečú za sebou.
     if (z.kind === 'walker') legs[z.id % 2]!.rotation.z *= 0.35;
     arms.rotation.z = Math.sin(z.step * Math.PI) * 0.12 + (z.kind === 'runner' ? 0.25 : 0);
-    legs.forEach((leg) => (leg.visible = !z.crawl));
+    figure.legless(z.crawl);
     figure.mood(
       (this.hits.get(z.id) ?? 0) > 0
         ? MOODS.hit
@@ -622,6 +624,7 @@ export class Renderer3D implements View {
                   : MOODS.normal,
     );
     if (lying) {
+      figure.relax(z.id);
       tilt.rotation.z = Math.PI / 2;
       tilt.position.y = 0.26;
       if (z.twitch > 0) root.rotation.y += Math.sin(time * 70) * 0.12;
@@ -752,7 +755,11 @@ export class Renderer3D implements View {
       root.position.z += fall.vz * dt;
       if (fall.age < 0.6) return true;
       this.corpses.push(fall.figure);
-      if (this.corpses.length > CORPSES) this.scene.remove(this.corpses.shift()!.root);
+      if (this.corpses.length > CORPSES) {
+        const old = this.corpses.shift()!;
+        this.scene.remove(old.root);
+        old.dispose();
+      }
       return false;
     });
   }
@@ -794,7 +801,7 @@ export class Renderer3D implements View {
       this.dropout = 0.05 + Math.random() * 0.15;
     const focus = p.focus > 0;
     const on = focus || (power > 0 && this.dropout <= 0);
-    this.torch.intensity = !on || game.respawn > 0 ? 0 : focus ? 42 : 19 * (0.5 + 0.5 * power);
+    this.torch.intensity = !on || game.respawn > 0 ? 0 : focus ? 52 : 26 * (0.5 + 0.5 * power);
     this.torch.distance =
       (focus ? FOCUS_RANGE : FLASHLIGHT_RANGE * power) * game.flashlightScale * U * 1.15;
     // Kužeľ má mäkký okraj, preto je o niečo širší než ten, s ktorým ráta hra.
@@ -804,7 +811,7 @@ export class Renderer3D implements View {
     this.torch.position.set(px - dx * TORCH_BACK, 1.9, pz - dz * TORCH_BACK);
     this.torch.target.position.set(px + dx * 12, 0.7, pz + dz * 12);
     this.halo.position.set(px, 3, pz);
-    this.halo.intensity = power > 0 ? 0.75 : 0.6;
+    this.halo.intensity = power > 0 ? 0.42 : 0.36;
 
     // Svietia len najbližšie lampy; ďalej od stredu slabnú, nech sa neobjavia naraz.
     const powered = game.lampsPower > 0.5;
@@ -823,7 +830,7 @@ export class Renderer3D implements View {
     near.sort((a, b) => a.d - b.d);
     this.lampLights.forEach((light, i) => {
       const lamp = near[i];
-      light.intensity = lamp ? 4 * Math.min(1, (34 - lamp.d) / 8) : 0;
+      light.intensity = lamp ? 2.6 * Math.min(1, (34 - lamp.d) / 8) : 0;
       if (lamp) light.position.set(lamp.x, 3.2, lamp.z);
     });
     this.city.windows.color.setScalar(powered ? 1 : 0.12);
@@ -836,7 +843,7 @@ export class Renderer3D implements View {
     this.flashes.sort((a, b) => b.size - a.size);
     this.flashLights.forEach((light, i) => {
       const f = this.flashes[i];
-      light.intensity = f ? 5 * (1 - f.age / f.life) : 0;
+      light.intensity = f ? 6 * (1 - f.age / f.life) : 0;
       if (!f) return;
       light.color.set(f.color);
       light.distance = f.size;

@@ -23,7 +23,7 @@ function grim(color: number): THREE.Color {
   const hsl = c.getHSL({ h: 0, s: 0, l: 0 }, THREE.SRGBColorSpace);
   // Krv a varovná červená ostanú sýte, nech ich vidno.
   const red = hsl.h < 0.02 || hsl.h > 0.94;
-  return c.setHSL(hsl.h, hsl.s * (red ? 0.85 : 0.5), hsl.l * 0.8, THREE.SRGBColorSpace);
+  return c.setHSL(hsl.h, hsl.s * (red ? 0.75 : 0.32), hsl.l * 0.72, THREE.SRGBColorSpace);
 }
 
 /** Skladá model z jednoduchých tvarov do jednej geometrie s farbami. */

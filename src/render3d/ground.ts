@@ -59,15 +59,28 @@ export function floorOf({ at, v, map: { district } }: Site, x: number, y: number
 
 /** Mapa povrchov pre shader zeme, jeden bod na políčko. */
 export function groundTiles(site: Site): THREE.DataTexture {
-  const { width, height } = site.map;
+  const {
+    at,
+    map: { width, height },
+  } = site;
   const data = new Uint8Array(width * height * 4);
   for (let y = 0; y < height; y++)
     for (let x = 0; x < width; x++) {
-      const raw = site.at(x, y);
+      const raw = at(x, y);
       const kind = KINDS[floorOf(site, x, y)] ?? 1;
+      const grass = AROUND.some(([i, j]) => floorOf(site, x + i, y + j) === Tile.Grass);
+      /** Susedia v poradí západ, východ, sever, juh, každý jeden bit. */
+      const beside = (tile: Tile) =>
+        [at(x - 1, y), at(x + 1, y), at(x, y - 1), at(x, y + 1)].reduce(
+          (bits, t, i) => bits | (t === tile ? 1 << i : 0),
+          0,
+        );
       let mark = raw === Tile.Road ? site.v(x, y) : 0;
       if (raw === Tile.Road && !mark && cellNoise(x, y, 41) < 0.018) mark = MANHOLE;
-      data.set([kind, raw === Tile.Building ? 1 : 0, mark, 255], (y * width + x) * 4);
+      data.set(
+        [kind + (grass || kind === 2 ? 16 : 0), beside(Tile.Building), mark, beside(Tile.Track)],
+        (y * width + x) * 4,
+      );
     }
   const texture = new THREE.DataTexture(data, width, height);
   texture.needsUpdate = true;

@@ -69,7 +69,6 @@ function grain(): THREE.DataTexture {
   noise.magFilter = THREE.LinearFilter;
   noise.minFilter = THREE.LinearMipmapLinearFilter;
   noise.generateMipmaps = true;
-  noise.anisotropy = 4;
   noise.needsUpdate = true;
   return noise;
 }
@@ -80,6 +79,7 @@ varying vec3 vWorld;
 /** Lesk mokrých a hladkých miest a výška povrchu, z ktorej vznikne plasticita. */
 float gloss = 0.0;
 float relief = 0.0;
+vec3 mirror = vec3(0.0);
 float hash(vec2 p) { return fract(sin(dot(floor(p + 0.5), vec2(127.1, 311.7))) * 43758.5453); }
 /** Čiara okolo násobkov \`size\`; 1 v strede škáry. */
 float seam(float v, float size, float width) {
@@ -101,6 +101,7 @@ const BUMP = /* glsl */ `
   float dy = clamp(dFdy(relief), -most.y, most.y);
   vec3 slope = sign(det) * (dx * r1 + dy * r2);
   normal = normalize(abs(det) * normal - slope);
+  mirror = reflect(-normalize(vViewPosition), normal);
 }
 `;
 
@@ -135,9 +136,12 @@ function surface(
         '#include <lights_lambert_pars_fragment>',
         THREE.ShaderChunk.lights_lambert_pars_fragment.replace(
           'reflectedLight.directDiffuse +=',
-          `vec3 halfway = normalize(directLight.direction + geometryViewDir);
-          reflectedLight.directSpecular += directLight.color * gloss
-            * pow(saturate(dot(geometryNormal, halfway)), 48.0);
+          // Svetiel je pätnásť: odraz pohľadu je hotový vopred a mocnina sa robí násobením.
+          `float shine = saturate(dot(mirror, directLight.direction));
+          shine *= shine;
+          shine *= shine;
+          shine *= shine;
+          reflectedLight.directSpecular += directLight.color * (gloss * shine * shine);
           reflectedLight.directDiffuse +=`,
         ),
       )
@@ -160,9 +164,12 @@ export const groundMaterial = (tiles: THREE.DataTexture) =>
     /* glsl */ `
 uniform sampler2D tiles;
 uniform vec3 tints[7];
-/** R druh povrchu, G stena, B značka na ceste. */
+/** R druh povrchu (+16 pri tráve), G steny a A koľaje v susedstve po bitoch, B značka na ceste. */
 vec4 tile(vec2 c) {
   return texelFetch(tiles, clamp(ivec2(c), ivec2(0), textureSize(tiles, 0) - 1), 0) * 255.0;
+}
+vec4 sides(float bits) {
+  return mod(floor((bits + 0.5) / vec4(1.0, 2.0, 4.0, 8.0)), 2.0);
 }
 `,
     /* glsl */ `
@@ -175,14 +182,14 @@ vec4 tile(vec2 c) {
   vec2 f = p - cell * 2.0;
   vec4 here = tile(cell);
   // Tráva sa rozlieza cez okraj políčka, hranica nemá byť podľa pravítka.
-  float near = tile(floor((p + (vec2(mid.r, mid.a) - 0.5) * 1.5) * 0.5)).r;
-  float kind = here.r;
-  if (abs(kind - 2.0) < 0.5 || abs(near - 2.0) < 0.5) kind = near;
-  int k = int(kind + 0.5);
-  vec4 w = tile(cell - vec2(1.0, 0.0)), e = tile(cell + vec2(1.0, 0.0));
-  vec4 n = tile(cell - vec2(0.0, 1.0)), s = tile(cell + vec2(0.0, 1.0));
+  float kind = mod(here.r + 0.5, 16.0);
+  if (here.r > 15.5) {
+    float near = mod(tile(floor((p + (vec2(mid.r, mid.a) - 0.5) * 1.5) * 0.5)).r + 0.5, 16.0);
+    if (int(kind) == 2 || int(near) == 2) kind = near;
+  }
+  int k = int(kind);
   vec4 edge = vec4(f.x, 2.0 - f.x, f.y, 2.0 - f.y);
-  vec4 wall = vec4(w.g, e.g, n.g, s.g);
+  vec4 wall = sides(here.g);
 
   vec3 c = tints[k];
   float crack = 1.0 - smoothstep(0.0, 0.055, texture2D(grain, p * 0.043 + (mid.ra - 0.5) * 0.05).b);
@@ -203,12 +210,13 @@ vec4 tile(vec2 c) {
       c *= 1.0 - 0.32 * tar;
       relief += tar * 0.012;
     }
-    float web = 1.0 - smoothstep(0.0, 0.1, texture2D(grain, p * 0.14 + (mid.ar - 0.5) * 0.06).b);
+    float web = big.a < 0.7 ? 0.0
+      : 1.0 - smoothstep(0.0, 0.1, texture2D(grain, p * 0.14 + (mid.ar - 0.5) * 0.06).b);
     crack = max(crack * smoothstep(0.42, 0.58, big.a), web * smoothstep(0.7, 0.82, big.a));
     wet = smoothstep(0.56, 0.68, big.r * 0.72 + mid.a * 0.28);
     // Vyjazdené koľaje a olej.
     c *= 0.86 + 0.28 * smoothstep(0.3, 0.6, big.a);
-    c *= 1.0 - 0.55 * smoothstep(0.72, 0.9, texture2D(grain, p * 0.085 + 0.2).r);
+    c *= 1.0 - 0.55 * smoothstep(0.72, 0.9, 1.0 - mid.r);
     float wear = smoothstep(0.24, 0.5, mid.a * 0.6 + tiny.g * 0.5) * 0.85;
     float mark = here.b;
     float line = 0.0;
@@ -257,8 +265,7 @@ vec4 tile(vec2 c) {
     crack *= smoothstep(0.45, 0.6, big.a);
     wet = smoothstep(0.6, 0.72, big.r * 0.7 + mid.a * 0.3) * 0.8;
     // Varovný pás pri hrane nástupišťa.
-    vec4 rail = 1.0 - step(0.5, abs(vec4(w.r, e.r, n.r, s.r) - 5.0));
-    vec4 band = rail * step(0.22, edge) * step(edge, vec4(0.56)) * (1.0 - wall);
+    vec4 band = sides(here.a) * step(0.22, edge) * step(edge, vec4(0.56));
     float line = max(max(band.x, band.y), max(band.z, band.w));
     if (k == 6) line = step(0.5, fract((p.x + p.y) * 0.7)) * 0.8;
     c = mix(c, vec3(0.36, 0.23, 0.035), line * smoothstep(0.36, 0.62, mid.a * 0.7 + tiny.g * 0.4) * 0.85);

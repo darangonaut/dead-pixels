@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { cellNoise } from '@/game/map';
 import { noise, type V3 } from './body';
 import { type Kit, shade } from './kit';
-import { dented, limb, loft, sack, Spot } from './shapes';
+import { dented, limb, loft, mix, sack, Spot } from './shapes';
 
 export interface CarLook {
   color: number;
@@ -45,7 +45,7 @@ const VAN: readonly Station[] = [
 function pane(spot: Spot, corners: readonly [V3, V3, V3, V3], broken: boolean, tint: number) {
   const [a, b, c, d] = corners;
   const mid = a.map((_, i) => (a[i]! + b[i]! + c[i]! + d[i]!) / 4) as unknown as V3;
-  const mix = (p: V3, q: V3, t: number): V3 => [
+  const between = (p: V3, q: V3, t: number): V3 => [
     p[0] + (q[0] - p[0]) * t,
     p[1] + (q[1] - p[1]) * t,
     p[2] + (q[2] - p[2]) * t,
@@ -57,9 +57,9 @@ function pane(spot: Spot, corners: readonly [V3, V3, V3, V3], broken: boolean, t
     else
       for (let j = 0; j < 3; j++)
         points.push(
-          mix(p, q, j / 3),
-          mix(p, q, (j + 1) / 3),
-          mix(mix(p, q, (j + 0.5) / 3), mid, 0.2 + noise(p, 3, i * 3 + j) * 0.5),
+          between(p, q, j / 3),
+          between(p, q, (j + 1) / 3),
+          between(between(p, q, (j + 0.5) / 3), mid, 0.06 + noise(p, 3, i * 3 + j) * 0.4),
         );
   });
   const g = new THREE.BufferGeometry();
@@ -109,11 +109,10 @@ export function addCar(kit: Kit, lit: Kit, look: CarLook, x: number, z: number, 
   const rust = burnt ? 0x4a2c1c : 0x57321c;
   const shell = loft(body, 0.62);
   spot.paint(shell, (px, py, pz) => {
-    if (ambulance && !burnt && py > 0.9 && py < 1.5 && Math.abs(pz) > 0.7 && px < 0.6)
-      return 0xa3242a;
-    const spots = noise([px, py, pz], 2.6, seed);
-    if (spots > (burnt ? 0.58 : 0.74)) return rust;
-    return py < 0.42 ? shade(color, 0.55) : color;
+    const spots = noise([px, py, pz], 2.6, seed) + (py < 0.5 ? 0.12 : 0);
+    if (spots > 0.76) return mix(color, rust, ambulance ? 0.2 : 0.5);
+    if (spots > 0.64) return mix(color, rust, ambulance ? 0.07 : 0.25);
+    return py < 0.42 ? shade(color, 0.6) : color;
   });
 
   if (ambulance) {
@@ -138,6 +137,7 @@ export function addCar(kit: Kit, lit: Kit, look: CarLook, x: number, z: number, 
       false,
       tint,
     );
+    if (!burnt) for (const s of [-1, 1]) spot.box(0xa3242a, 1.6, 0.2, 0.03, -0.82, 1, s * 0.785);
     spot.put(dented(0.32, 0.09, 1.24, 0.04, 1, 0), 0x1a1c20, 0.3, 1.98);
     for (const s of [-0.42, 0.42])
       new Spot(lit, x, z, turn).put(
@@ -183,13 +183,13 @@ export function addCar(kit: Kit, lit: Kit, look: CarLook, x: number, z: number, 
       for (const post of posts(s)) spot.put(limb(post, [0.05, 0.04], 4), shade(color, 0.85));
     spot.paint(
       dented(1.28, 0.11, 1.2, 0.05, seed, burnt ? 0.12 : 0.05).translate(-0.23, 1.34, 0),
-      (px, py, pz) => (noise([px, py, pz], 3, seed + 4) > (burnt ? 0.55 : 0.75) ? rust : color),
+      (px, py, pz) => (noise([px, py, pz], 3, seed + 4) > 0.66 ? mix(color, rust, 0.3) : color),
     );
     const [r, l] = [posts(1), posts(-1)];
     const tint = 0x1b2630;
     const window = (k: number, a: V3, b: V3, c: V3, d: V3) => {
       const state = burnt ? 1 : roll(20 + k);
-      pane(spot, [a, b, c, d], state > 0.6, state > 0.6 ? 0x6f8288 : tint);
+      pane(spot, [a, b, c, d], state > 0.6, state > 0.6 ? 0x3c484e : tint);
     };
     window(0, r[0]![0], l[0]![0], l[0]![1], r[0]![1]);
     window(1, l[2]![0], r[2]![0], r[2]![1], l[2]![1]);

@@ -42,7 +42,7 @@ export function tree(kit: Kit, X: number, Z: number, n: number): void {
         [lean * 0.7, 1.15, -0.03],
         top,
       ],
-      [0.3, 0.19, 0.15, 0.13, 0.1],
+      [0.25, 0.15, 0.115, 0.1, 0.08],
       8,
     ),
     bark,
@@ -77,7 +77,7 @@ export function tree(kit: Kit, X: number, Z: number, n: number): void {
     ];
     const kink = roll(50 + i) - 0.5;
     const path = [along(0, 0), along(0.35, kink), along(0.68, -kink * 0.6), along(1, kink * 0.5)];
-    spot.put(limb(path, [0.075, 0.055, 0.035, 0.012], 5), bark);
+    spot.put(limb(path, [0.065, 0.045, 0.03, 0.01], 5), bark);
     for (let j = 0; j < 3; j++) {
       const from = path[1 + (j % 2)]!;
       const b = a + (j - 1) * 1.1 + roll(60 + i * 3 + j) - 0.5;
@@ -97,12 +97,12 @@ export function tree(kit: Kit, X: number, Z: number, n: number): void {
       for (let l = 0; l < Math.floor(n * 9); l++) {
         const r = (k: number) => roll(200 + (i * 27 + j * 9 + l) * 4 + k);
         const c: V3 = [
-          tip[0] + (r(0) - 0.5) * 0.4,
-          tip[1] + (r(1) - 0.6) * 0.4,
-          tip[2] + (r(2) - 0.5) * 0.4,
+          tip[0] + (r(0) - 0.5) * 0.24,
+          tip[1] + (r(1) - 0.7) * 0.26,
+          tip[2] + (r(2) - 0.5) * 0.24,
         ];
         const t = r(3) * 6.28;
-        const [u, v] = [Math.cos(t) * 0.085, Math.sin(t) * 0.085];
+        const [u, v] = [Math.cos(t) * 0.07, Math.sin(t) * 0.07];
         leaves.push(c[0] + u, c[1], c[2] + v, c[0] + v, c[1] + 0.03, c[2] - u);
         leaves.push(c[0] - u * 0.6, c[1] - 0.04, c[2] - v * 0.6);
       }
@@ -367,7 +367,7 @@ export function lampPost(kit: Kit, X: number, Z: number): void {
     ),
     iron,
   );
-  spot.tube(iron, 0.31, 0.17, 0, 3.62, 0, 12, 0.09);
+  spot.tube(iron, 0.27, 0.15, 0, 3.64, 0, 12, 0.08);
   spot.box(0x5a5e68, 0.02, 0.26, 0.14, -0.22, 0.75, 0);
 }
 
@@ -379,9 +379,9 @@ export function pillar(kit: Kit, X: number, Z: number): void {
     new THREE.CylinderGeometry(0.55, 0.55, 2.3, 20, 9, true).translate(0, 1.25, 0),
     (x, y, z) => {
       const worn = noise([x, y, z], 4, seed);
-      if (y > 0.45 && y < 0.95 && worn < 0.62) return 0xd8a52e;
-      if (worn > 0.72) return 0x5c5850;
-      return y < 0.4 ? 0x62646a : 0x9298a2;
+      if (y > 0.36 && y < 0.86) return worn > 0.62 ? 0xa08a50 : 0xd8a52e;
+      if (worn > 0.7) return 0x7c7e80;
+      return y < 0.36 ? 0x62646a : 0x9298a2;
     },
   );
   spot.tube(0x6c7078, 0.62, 0.14, 0, 0, 0, 20, 0.58);
@@ -391,7 +391,7 @@ export function pillar(kit: Kit, X: number, Z: number): void {
 /** Žiarovka lampy; vlastný materiál, lebo každá bliká sama. */
 export function bulb(X: number, Z: number): THREE.Mesh {
   return new Kit(true)
-    .add(new THREE.SphereGeometry(0.22, 12, 8).scale(1, 0.85, 1), 0xffffff, X, 3.5, Z)
+    .add(new THREE.SphereGeometry(0.28, 12, 8).scale(1, 0.85, 1), 0xffffff, X, 3.5, Z)
     .mesh(new THREE.MeshBasicMaterial({ color: 0xffe2a0 }), false);
 }
 
@@ -498,15 +498,16 @@ export const barrelKit = () => {
   shell.computeVertexNormals();
   spot.paint(shell, (x, y, z) => {
     if (y > 1.33 && Math.hypot(x, z) < 0.55) return 0x7a1512;
-    if (y < 0.08 || y > 1.36 || noise([x, y, z], 4, 3) > 0.76) return 0x3d1a10;
-    return Math.hypot(x, z) > 0.615 ? 0x8a1814 : 0xb81f1a;
+    if (y < 0.055 || y > 1.35) return 0x4a1610;
+    const band = Math.abs(y - 0.46) < 0.04 || Math.abs(y - 0.94) < 0.04;
+    return noise([x, y, z], 4, 3) > 0.74 ? 0x7c1c12 : band ? 0x8a1814 : 0xb01e19;
   });
   const wrap = (color: number, y: number, h: number, from: number, wide: number, r = 0.612) =>
     spot.put(new THREE.CylinderGeometry(r, r, h, 6, 1, true, from, wide), color, 0, y, 0);
   for (const from of [-0.55, 1.55, 3.6]) {
     wrap(0xe0a818, 0.7, 0.36, from, 1.1);
-    wrap(0x0c0c0c, 0.7, 0.24, from + 0.48, 0.14, 0.617);
-    wrap(0x0c0c0c, 0.7, 0.08, from + 0.3, 0.5, 0.617);
+    wrap(0x0c0c0c, 0.74, 0.18, from + 0.47, 0.16, 0.617);
+    wrap(0x0c0c0c, 0.585, 0.06, from + 0.47, 0.16, 0.617);
   }
   // Trojuholník s plameňom na veku vidno aj zhora.
   spot.tube(0xe0a818, 0.4, 0.02, 0, 1.355, 0, 3);
@@ -533,7 +534,7 @@ export function helipad(map: CityMap, group: THREE.Group): void {
   /** Náter ošúchaný kolesami: časť plôšok chýba. */
   const worn = (g: THREE.BufferGeometry) =>
     spot.paint(g.translate(0, 0.07, 0), (x, y, z) =>
-      noise([x, y, z], 2.4, 7) > 0.66 ? 0x55575a : paint,
+      noise([x, y, z], 2.4, 7) > 0.66 ? 0x8a8674 : paint,
     );
   worn(new THREE.RingGeometry(3.25, 3.6, 72, 3).rotateX(-Math.PI / 2));
   const slab = (w: number, d: number, x: number) =>

@@ -6,6 +6,10 @@ import type { Kit } from './kit';
 
 type Turn = [number, number, number];
 
+/** Farba `a` zmiešaná s `b`. */
+export const mix = (a: number, b: number, t: number): number =>
+  new THREE.Color(a).lerp(new THREE.Color(b), t).getHex();
+
 /** Posunie každý vrchol a dopočíta hladké normály. */
 function warp(source: THREE.BufferGeometry, move: (p: THREE.Vector3) => void) {
   source.deleteAttribute('uv');

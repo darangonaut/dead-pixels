@@ -3,6 +3,7 @@ import type { Pickup } from '@/game/game';
 import type { ShopItemId } from '@/game/shop';
 import type { WeaponId } from '@/game/weapons';
 import { GLOW, Kit } from './kit';
+import { limb } from './shapes';
 
 /** Kov a plast: na rozdiel od tiel sa na svetle zaleskne. */
 export const STEEL = new THREE.MeshPhongMaterial({
@@ -461,8 +462,8 @@ function itemKit(id: string): Kit {
             [0.08, -0.32],
             [-0.12, 0.14],
           ],
-          0.13,
-          0.015,
+          0.08,
+          0.04,
         ),
         0x3a3d43,
         -0.08,
@@ -483,8 +484,8 @@ function itemKit(id: string): Kit {
               [0.16, 0.7],
               [-0.32, 0.7],
             ],
-            0.24,
-            0.03,
+            0.16,
+            0.07,
           ),
           0x7a2a14,
         )
@@ -523,8 +524,8 @@ function itemKit(id: string): Kit {
               [-0.26, 0.56],
               [-0.36, 0.44],
             ],
-            0.16,
-            0.035,
+            0.09,
+            0.07,
           ),
           0x2b2f2a,
         )
@@ -533,23 +534,68 @@ function itemKit(id: string): Kit {
       break;
     case 'up:speed':
       // Vysoké topánky.
-      for (const z of [-0.15, 0.15]) {
+      for (const z of [-0.17, 0.17]) {
         const x = z > 0 ? 0.05 : -0.08;
+        const sole = new THREE.Shape().setFromPoints(
+          new THREE.SplineCurve(
+            [
+              [-0.27, 0],
+              [-0.21, 0.1],
+              [-0.02, 0.085],
+              [0.2, 0.13],
+              [0.38, 0.07],
+              [0.4, -0.04],
+              [0.22, -0.125],
+              [-0.02, -0.09],
+              [-0.21, -0.1],
+              [-0.27, 0],
+            ].map(([a, b]) => new THREE.Vector2(a, b)),
+          ).getPoints(36),
+        );
         kit
           .add(
-            side(
+            new THREE.ExtrudeGeometry(sole, {
+              depth: 0.05,
+              bevelSize: 0.012,
+              bevelThickness: 0.012,
+              bevelSegments: 2,
+            }).rotateX(-Math.PI / 2),
+            0x0d0c0b,
+            x,
+            0.012,
+            z,
+          )
+          // Priehlavok, zvršok nad členkom a mäkký lem.
+          .add(
+            limb(
               [
-                [-0.24, 0.05],
-                [0.34, 0.05],
-                [0.38, 0.15],
-                [0.3, 0.24],
-                [0.08, 0.32],
-                [0.05, 0.68],
-                [-0.22, 0.7],
-                [-0.25, 0.3],
+                [-0.27, 0.13, 0],
+                [-0.22, 0.15, 0],
+                [-0.08, 0.17, 0],
+                [0.08, 0.17, 0],
+                [0.24, 0.14, 0],
+                [0.35, 0.12, 0],
+                [0.4, 0.1, 0],
               ],
-              0.15,
-              0.03,
+              [0.03, 0.09, 0.115, 0.125, 0.12, 0.085, 0.02],
+              16,
+            ),
+            0x3d2c1e,
+            x,
+            0,
+            z,
+          )
+          .add(
+            limb(
+              [
+                [0.0, 0.1, 0],
+                [-0.05, 0.25, 0],
+                [-0.09, 0.4, 0],
+                [-0.09, 0.56, 0],
+                [-0.08, 0.68, 0],
+              ],
+              [0.13, 0.14, 0.125, 0.135, 0.145],
+              16,
             ),
             0x33251a,
             x,
@@ -557,23 +603,29 @@ function itemKit(id: string): Kit {
             z,
           )
           .add(
-            side(
-              [
-                [-0.27, 0],
-                [0.38, 0],
-                [0.4, 0.05],
-                [-0.27, 0.05],
-              ],
-              0.18,
-              0.02,
-            ),
-            0x0d0c0b,
-            x,
-            0,
+            new THREE.TorusGeometry(0.135, 0.028, 8, 18).rotateX(Math.PI / 2),
+            0x241910,
+            x - 0.08,
+            0.68,
+            z,
+          )
+          .add(
+            new THREE.CircleGeometry(0.12, 16).rotateX(-Math.PI / 2),
+            0x070605,
+            x - 0.08,
+            0.7,
             z,
           );
-        for (let i = 0; i < 4; i++)
-          kit.box(0x8f8468, 0.03, 0.02, 0.13, x + 0.075 + (i === 0 ? 0.08 : 0), 0.3 + i * 0.1, z);
+        for (let i = 0; i < 5; i++)
+          kit.add(
+            new THREE.CapsuleGeometry(0.011, 0.11, 3, 6).rotateX(
+              Math.PI / 2 + (i % 2 ? 0.25 : -0.25),
+            ),
+            0x8f8468,
+            x + (i === 0 ? 0.13 : 0.075 - i * 0.012),
+            0.29 + i * 0.075,
+            z,
+          );
       }
   }
   return kit;

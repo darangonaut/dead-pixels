@@ -91,7 +91,7 @@ function pallet(spot: Spot, y: number, turn: number, seed: number) {
 }
 
 function bag(spot: Spot, seed: number, r: number, h: number, x: number, y: number, z: number) {
-  const color = [0x23252b, 0x2b2f38, 0x1d2420][Math.floor(seed * 3) % 3]!;
+  const color = [0x383b44, 0x424856, 0x333c36][Math.floor(seed * 3) % 3]!;
   spot.put(binBag(r, h, seed * 7), color, x, y, z, [0, seed * 6, 0]);
 }
 
@@ -189,7 +189,10 @@ const rack: Pile = (spot, roll) => {
       const x = (j ? split : split - 0.94) + (j ? w / 2 : 0.94 - w / 2);
       const h = tall * (0.7 + roll(40 + i * 2 + j) * 0.3);
       if (i === 2 && kind < 0.45) return;
-      if (kind < 0.7)
+      // Na spodnú policu zhora nevidno, stačí jej obyčajný kváder.
+      if (i === 0)
+        spot.put(plank(w - 0.08, h, 1.04, from), kind < 0.7 ? 0x96713f : 0x5c4a30, x, y + h / 2);
+      else if (kind < 0.7)
         carton(spot, roll(50 + i * 2 + j), [w - 0.06, h, 1.05], [x, y, 0], (kind - 0.4) * 0.15);
       else if (kind < 0.88)
         spot.put(dented(w - 0.08, h, 1, 0.05, from, 0.02), kind < 0.8 ? 0x3b5a72 : 0x5c4a30, x, y);
@@ -371,7 +374,7 @@ export function pile({ map, at }: Site, kit: Kit, X: number, Z: number, n: numbe
     if (map.district === 'base')
       gap.put(sack(1.1, 0.36, 0.74, k * 9), 0x94835a, 0, 0.62, 0, [0, k * 0.3, 0]);
     else if (k < 0.5)
-      gap.put(plank(1.9, 0.07, 0.26, k * 9), 0x7a5a3a, 0, 1.5, k - 0.3, [0, k, 0.05]);
+      gap.put(plank(1.7, 0.07, 0.24, k * 9), 0x7a5a3a, 0, 0.72, 0.86, [-0.2, 0, 0.7 + k]);
     else bag(gap, k, 0.42, 0.7, 0, 0, k - 0.6);
   }
 }

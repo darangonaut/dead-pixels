@@ -576,7 +576,7 @@ body.solid {
 }
 
 .solid #daily::before {
-  background: linear-gradient(90deg, rgb(3 4 6 / 90%) 26%, rgb(3 4 6 / 45%) 52%, transparent 76%);
+  background: linear-gradient(90deg, rgb(3 4 6 / 80%) 30%, rgb(3 4 6 / 40%) 48%, transparent 64%);
 }
 
 .solid #daily h1 {
@@ -636,4 +636,9 @@ body.solid {
   .solid #victory h1 {
     animation: none;
   }
+}
+
+/* Texty denného mesta ostanú v tmavej časti kresby. */
+.solid #daily p {
+  max-width: 44vw;
 }

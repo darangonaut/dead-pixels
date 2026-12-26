@@ -14,7 +14,8 @@
 - Obchod medzi úrovňami prekresľuje `ink.ts` ako komiks (scéna s `inked`). Hrdina je v ňom ilustrácia
   (`src/assets/hero.webp`, s vestou `hero-vest.webp`): postava z tvarov v kóde zblízka vyzerala zle.
   `?debug&shop` otvorí obchod rovno, bez hrania úrovne.
-- Úvod, smrť a výhra sú kresby v `painting.ts` (`street.webp` + `back.webp`, `over.webp`, `dawn.webp` + `heli.webp`),
+- Úvod, denné mesto, smrť a výhra sú kresby v `painting.ts` (`street.webp` + `back.webp`, `plan.webp`, `over.webp`,
+  `dawn.webp` + `heli.webp`),
   shader im pridáva baterku za myšou, dážď, oheň, hmlu a listy vrtuľníka. `street.webp` je zámerne svetlá, tmu robí
   až shader. Na `back.webp` je ľavá ruka nakreslená zle, preto ju záber na úvode nesmie ukázať.
   `?debug&victory` otvorí výhru rovno.

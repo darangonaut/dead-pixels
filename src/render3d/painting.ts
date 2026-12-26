@@ -3,6 +3,7 @@ import backPicture from '@/assets/back.webp';
 import dawnPicture from '@/assets/dawn.webp';
 import heliPicture from '@/assets/heli.webp';
 import overPicture from '@/assets/over.webp';
+import planPicture from '@/assets/plan.webp';
 import streetPicture from '@/assets/street.webp';
 
 /** Šírka ku výške kresieb pozadia a hrdinu. */
@@ -23,6 +24,15 @@ const NOISE = /* glsl */ `
     f = f * f * (3.0 - 2.0 * f);
     return mix(mix(grain(i), grain(i + vec2(1.0, 0.0)), f.x),
       mix(grain(i + vec2(0.0, 1.0)), grain(i + vec2(1.0, 1.0)), f.x), f.y);
+  }
+  // Šikmé kvapky, fall je ako ďaleko už spadli.
+  float rain(vec2 p, float size, float fall) {
+    p.x += p.y * 0.06;
+    vec2 cell = vec2(p.x * size, p.y * size * 0.09 + fall);
+    cell.y += grain(vec2(floor(cell.x), 3.0)) * 9.0;
+    float on = step(0.72, grain(floor(cell)));
+    vec2 f = fract(cell);
+    return on * smoothstep(0.12, 0.0, abs(f.x - 0.5)) * smoothstep(0.0, 0.5, f.y) * step(f.y, 0.6);
   }
   // Čo na kresbe samo svieti: oheň, okno, oči, baterka.
   float ember(vec3 c) { return smoothstep(0.12, 0.4, c.r - c.b) * smoothstep(0.2, 0.5, c.r); }
@@ -103,14 +113,6 @@ export class Street {
       COVER +
         /* glsl */ `
       uniform vec2 aim, from; uniform float power;
-      float rain(vec2 p, float size, float speed) {
-        p.x += p.y * 0.06;
-        vec2 cell = vec2(p.x * size, p.y * size * 0.09 + time * speed);
-        cell.y += grain(vec2(floor(cell.x), 3.0)) * 9.0;
-        float on = step(0.72, grain(floor(cell)));
-        vec2 f = fract(cell);
-        return on * smoothstep(0.12, 0.0, abs(f.x - 0.5)) * smoothstep(0.0, 0.5, f.y) * step(f.y, 0.6);
-      }
       void main() {
         vec2 uv = place(at);
         // Nad ohňom sa chveje vzduch.
@@ -135,7 +137,7 @@ export class Street {
         float beam = smoothstep(width, width * 0.35, off) * smoothstep(0.0, 0.04, t) * smoothstep(1.0, 0.55, t);
         beam *= 0.65 + 0.35 * cloud(p * 5.0 + vec2(time * 0.25, -time * 0.1));
         color += vec3(1.0, 0.86, 0.6) * beam * 0.075 * power;
-        float wet = rain(p, 55.0, 2.6) + 0.6 * rain(p + 4.0, 95.0, 3.4);
+        float wet = rain(p, 55.0, time * 2.6) + 0.6 * rain(p + 4.0, 95.0, time * 3.4);
         color += vec3(0.5, 0.6, 0.75) * wet * (0.02 + 0.22 * max(spot, beam * 0.6) * power);
         gl_FragColor = vec4(color, 1.0);
         #include <colorspace_fragment>
@@ -385,5 +387,74 @@ export class Dawn {
     };
     put(this.rotor.box.value, ROTOR, wide * 2 * ROTOR.long, high * 2 * WIDE * ROTOR.flat);
     put(this.tail.box.value, TAIL, wide * 2 * TAIL.long, high * 2 * WIDE * TAIL.long);
+  }
+}
+
+/** Denné mesto: hrdina si nad mapou vyznačuje cestu k heliportu. */
+export class Plan {
+  readonly scene = new THREE.Scene();
+  private readonly uniforms = {
+    time: { value: 0 },
+    aspect: { value: 1 },
+    power: { value: 1 },
+    box: { value: new THREE.Vector4(0, 0, 1, 1) },
+    crop: { value: new THREE.Vector2(1, 1) },
+    hold: { value: new THREE.Vector2(0.75, 0.46) },
+    drift: { value: new THREE.Vector2() },
+  };
+
+  constructor(private readonly eye: Eye) {
+    this.scene.add(
+      layer(
+        planPicture,
+        this.uniforms,
+        COVER +
+          /* glsl */ `
+        uniform float power;
+        void main() {
+          vec2 uv = place(at);
+          vec3 art = texture2D(picture, uv).rgb;
+          vec2 wide = vec2(1.5, 1.0);
+          float bulb = length((uv - vec2(0.684, 0.84)) * wide);
+          float torch = length((uv - vec2(0.477, 0.22)) * wide);
+          // Žiarovka bliká na všetko teplé okrem okolia baterky; okno je modré a ostáva.
+          float warm = smoothstep(-0.02, 0.12, art.r - art.b);
+          float own = smoothstep(0.24, 0.06, torch);
+          vec3 color = art * mix(1.0, power, warm * (1.0 - own));
+          color += vec3(1.0, 0.55, 0.18) * smoothstep(0.42, 0.0, bulb) * 0.09 * power;
+          // Prach vo svetle.
+          vec2 cell = uv * wide * 34.0 + vec2(sin(time * 0.2) * 0.8, -time * 0.22);
+          vec2 id = floor(cell);
+          vec2 spot = vec2(grain(id), grain(id + 5.0)) * 0.6 + 0.2;
+          float dust = step(0.8, grain(id + 9.0)) * smoothstep(0.07, 0.0, length(fract(cell) - spot));
+          color += vec3(1.0, 0.75, 0.42) * dust * (0.5 + 0.5 * sin(time + grain(id) * 6.0)) * smoothstep(0.5, 0.05, bulb) * 0.35 * power;
+          // Po červenej ceste na mape beží svetlo k heliportu.
+          float red = smoothstep(0.18, 0.4, art.r - max(art.g, art.b) * 1.35);
+          float map = step(0.662, uv.x) * step(uv.x, 0.9) * step(0.18, uv.y) * step(uv.y, 0.302);
+          float run = mix(0.62, 1.05, fract(time * 0.22));
+          color += vec3(1.0, 0.16, 0.08) * red * map * smoothstep(0.06, 0.0, abs(uv.x - run)) * 0.8;
+          // Dážď za oknom.
+          float pane = smoothstep(0.03, 0.12, art.b - art.r) * step(0.865, uv.x) * step(0.63, uv.y);
+          color += vec3(0.4, 0.6, 0.85) * pane * (rain(uv * wide, 90.0, time * 3.0) + rain(uv * wide + 3.0, 140.0, time * 3.8)) * 0.3;
+          gl_FragColor = vec4(color, 1.0);
+          #include <colorspace_fragment>
+        }`,
+      ),
+    );
+  }
+
+  resize(aspect: number): void {
+    this.uniforms.aspect.value = aspect;
+    cover(aspect, 1.03, this.uniforms.crop.value);
+  }
+
+  update(_dt: number, time: number): void {
+    const { pointer } = this.eye;
+    const u = this.uniforms;
+    u.time.value = time;
+    // Žiarovka sa jemne chveje a občas na okamih takmer zhasne.
+    const drop = Math.sin(time * 1.1) + Math.sin(time * 4.7) > 1.84 ? 0.4 : 1;
+    u.power.value = drop * (0.97 + Math.sin(time * 17) * 0.03);
+    u.drift.value.set(pointer.x * 0.007, pointer.y * 0.004);
   }
 }

@@ -239,7 +239,7 @@ async function backdrop(screen: HTMLElement): Promise<void> {
   if (!view || !solid || screen.hidden) return;
   if (screen === over) view.over(over);
   else if (screen === victory) view.victory(victory);
-  else view.title(screen);
+  else view.daily(screen);
 }
 /** Scéna zakrýva celú hru, tá sa pod ňou nemusí kresliť. */
 const covered = () => solid && !!document.querySelector('.screen > .stage');

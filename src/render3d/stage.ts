@@ -8,7 +8,7 @@ import { warmUp, zombie } from './figures';
 import { goods, weapon } from './gear';
 import { Ink } from './ink';
 import { Pace } from './pace';
-import { Dawn, Fallen, Street } from './painting';
+import { Dawn, Fallen, Plan, Street } from './painting';
 import { GLOW, Kit, shade } from './kit';
 
 const FOV = 40;
@@ -427,6 +427,7 @@ export class Stage {
   private hideout: Hideout | null = null;
   private fallen: Fallen | null = null;
   private dawn: Dawn | null = null;
+  private plan: Plan | null = null;
   private now: Set3D | null = null;
   private host: HTMLElement | null = null;
   private ink: Ink | null = null;
@@ -469,6 +470,11 @@ export class Stage {
     this.fallen ??= new Fallen(this);
     this.fallen.reset();
     this.show(this.fallen, host);
+  }
+
+  daily(host: HTMLElement): void {
+    this.plan ??= new Plan(this);
+    this.show(this.plan, host);
   }
 
   victory(host: HTMLElement): void {

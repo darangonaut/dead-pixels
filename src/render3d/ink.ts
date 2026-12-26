@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 
-/** Prekreslí scénu ako komiks: tušové obrysy, tiene v pár stupňoch a šrafovanie v tme. */
+/** Prekreslí model ako komiks a pozadie nechá priehľadné: tušové obrysy, tiene v pár stupňoch a šrafovanie v tme. */
 export class Ink {
   private readonly target = new THREE.WebGLRenderTarget(1, 1, {
     type: THREE.HalfFloatType,
@@ -23,6 +23,7 @@ export class Ink {
       uniforms: this.uniforms,
       depthTest: false,
       depthWrite: false,
+      blending: THREE.NoBlending,
       vertexShader:
         'varying vec2 at; void main() { at = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
       fragmentShader: `
@@ -38,7 +39,8 @@ export class Ink {
         float tone(vec2 p) { return bright(texture2D(picture, p).rgb); }
         void main() {
           vec2 x = vec2(texel.x * line, 0.0), y = vec2(0.0, texel.y * line);
-          vec3 color = texture2D(picture, at).rgb;
+          vec4 paint = texture2D(picture, at);
+          vec3 color = paint.rgb / max(paint.a, 0.001);
           // Zlom hĺbky je obrys; rovná šikmá plocha ho nemá, lebo sa mení rovnomerne.
           float d = away(at);
           float bend = abs(away(at + x) + away(at - x) - 2.0 * d)
@@ -62,6 +64,8 @@ export class Ink {
           color = mix(color, vec3(0.004, 0.004, 0.006), edge);
           gl_FragColor = vec4(color, 1.0);
           #include <colorspace_fragment>
+          float solid = max(paint.a, edge);
+          gl_FragColor = vec4(gl_FragColor.rgb * solid, solid);
         }`,
     });
     const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), material);

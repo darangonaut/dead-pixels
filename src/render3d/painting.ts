@@ -1,9 +1,15 @@
 import * as THREE from 'three';
+import type { Carry } from '@/game/game';
 import backPicture from '@/assets/back.webp';
 import dawnPicture from '@/assets/dawn.webp';
 import heliPicture from '@/assets/heli.webp';
+import heroPicture from '@/assets/hero.webp';
+import vestPicture from '@/assets/hero-vest.webp';
 import overPicture from '@/assets/over.webp';
+import passerPicture from '@/assets/passer.webp';
 import planPicture from '@/assets/plan.webp';
+import restPicture from '@/assets/rest.webp';
+import roomPicture from '@/assets/room.webp';
 import streetPicture from '@/assets/street.webp';
 
 /** Šírka ku výške kresieb pozadia a hrdinu. */
@@ -67,11 +73,15 @@ function sheet(
 function layer(url: string, uniforms: Record<string, THREE.IUniform>, fragment: string) {
   const mesh = sheet(uniforms, fragment);
   mesh.visible = false;
-  const map = new THREE.TextureLoader().load(url, () => (mesh.visible = true));
+  uniforms.picture = { value: load(url, () => (mesh.visible = true)) };
+  return mesh;
+}
+
+function load(url: string, ready?: () => void): THREE.Texture {
+  const map = new THREE.TextureLoader().load(url, ready);
   map.colorSpace = THREE.SRGBColorSpace;
   map.anisotropy = 4;
-  uniforms.picture = { value: map };
-  return mesh;
+  return map;
 }
 
 /** Ako kresbu orezať, aby vyplnila okno: `crop` je veľkosť výrezu, `hold` bod, ktorý sa nehýbe. */
@@ -456,5 +466,171 @@ export class Plan {
     const drop = Math.sin(time * 1.1) + Math.sin(time * 4.7) > 1.84 ? 0.4 : 1;
     u.power.value = drop * (0.97 + Math.sin(time * 17) * 0.03);
     u.drift.value.set(pointer.x * 0.007, pointer.y * 0.004);
+  }
+}
+
+/** Obchod medzi úrovňami: hrdina v úkryte pod žiarovkou, za oknom prechádzajú mŕtvi. */
+export class Hideout {
+  readonly scene = new THREE.Scene();
+  private readonly shared = {
+    time: { value: 0 },
+    aspect: { value: 1 },
+    power: { value: 1 },
+    /** S vestou je to iná kresba. */
+    tough: { value: 0 },
+    hero: { value: load(heroPicture) },
+    vest: { value: load(vestPicture) },
+  };
+  private readonly room = {
+    ...this.shared,
+    box: { value: new THREE.Vector4(0, 0, 1, 1) },
+    crop: { value: new THREE.Vector2(1, 1) },
+    hold: { value: new THREE.Vector2(0.4, 0.4) },
+    drift: { value: new THREE.Vector2() },
+    stand: { value: new THREE.Vector4(0, 0, 1, 1) },
+    passer: { value: load(passerPicture) },
+  };
+  private readonly body = { ...this.shared, box: { value: new THREE.Vector4(0, 0, 1, 1) } };
+
+  constructor(private readonly eye: Eye) {
+    const room = layer(
+      roomPicture,
+      this.room,
+      COVER +
+        /* glsl */ `
+      uniform float power, tough; uniform vec4 stand; uniform sampler2D hero, vest, passer;
+      float body(vec2 p) {
+        vec2 q = (p - stand.xy) / stand.zw * 0.5 + 0.5;
+        if (q.x < 0.0 || q.x > 1.0 || q.y < 0.0 || q.y > 1.0) return 0.0;
+        return mix(texture2D(hero, q).a, texture2D(vest, q).a, tough);
+      }
+      void main() {
+        vec2 uv = place(at);
+        vec3 art = texture2D(picture, uv).rgb;
+        vec2 wide = vec2(1.5, 1.0);
+        float lantern = length((uv - vec2(0.8255, 0.263)) * wide);
+        float bulb = length((uv - vec2(0.428, 0.849)) * wide);
+        float warm = smoothstep(-0.02, 0.12, art.r - art.b);
+        float own = smoothstep(0.42, 0.1, lantern);
+        float flame = 0.9 + 0.1 * sin(time * 9.0) * sin(time * 5.3);
+        vec3 color = art * mix(1.0, mix(power, flame, own), warm);
+        color += vec3(1.0, 0.55, 0.18) * smoothstep(0.4, 0.0, bulb) * 0.07 * power;
+        // Mŕtvi za oknom: vidno ich len cez sklo, dosky ostávajú pred nimi.
+        vec2 q = (uv - vec2(mix(-0.27, 0.24, fract(time / 19.0) * 1.35), 0.505 + 0.004 * sin(time * 3.2))) / 0.33;
+        if (uv.x > 0.077 && uv.x < 0.219 && uv.y > 0.52 && uv.y < 0.826 && q.x > 0.0 && q.x < 1.0 && q.y > 0.0 && q.y < 1.0) {
+          vec4 one = texture2D(passer, q);
+          color = mix(color, one.rgb * 1.6, one.a * smoothstep(0.015, 0.05, art.b - art.r));
+        }
+        // Tieň na stene a pod nohami, inak by hrdina pôsobil ako nálepka.
+        vec2 p = at * 2.0 - 1.0, far = vec2(-0.13 / aspect, -0.05);
+        float dark = 0.0;
+        for (int i = 0; i < 8; i++) {
+          float a = float(i) * 0.785;
+          dark += body(p - far + vec2(cos(a) / aspect, sin(a)) * 0.022) / 8.0;
+        }
+        color *= 1.0 - 0.62 * dark * power * smoothstep(0.32, 0.36, uv.y);
+        vec2 foot = (p - vec2(stand.x, stand.y - stand.w * 0.95)) * vec2(aspect, 1.0);
+        color *= 1.0 - 0.75 * smoothstep(1.0, 0.2, length(foot / vec2(0.42, 0.085)));
+        gl_FragColor = vec4(color, 1.0);
+        #include <colorspace_fragment>
+      }`,
+    );
+    const hero = sheet(
+      this.body,
+      /* glsl */ `
+      uniform sampler2D hero, vest; uniform float tough, power; varying vec2 at;
+      void main() {
+        vec4 art = tough > 0.5 ? texture2D(vest, at) : texture2D(hero, at);
+        gl_FragColor = vec4(art.rgb * mix(0.5, 0.95, power), art.a);
+        #include <colorspace_fragment>
+      }`,
+    );
+    hero.renderOrder = 1;
+    this.scene.add(room, hero);
+  }
+
+  look(carry: Carry): void {
+    this.shared.tough.value = carry.upgrades.health > 0 ? 1 : 0;
+  }
+
+  resize(aspect: number): void {
+    this.shared.aspect.value = aspect;
+    cover(aspect, 1.03, this.room.crop.value);
+  }
+
+  update(_dt: number, time: number): void {
+    const { pointer } = this.eye;
+    const { aspect, power } = this.shared;
+    this.shared.time.value = time;
+    power.value = Math.sin(time * 0.9) + Math.sin(time * 5.1) > 1.9 ? 0.35 : 1;
+    this.room.drift.value.set(pointer.x * 0.006, pointer.y * 0.003);
+    // Hrdina stojí v ľavej časti, vpravo je ponuka. Dýcha od podrážok hore.
+    const high = 0.67 * (1 + Math.sin(time * 1.5) * 0.0025);
+    const x = (aspect.value > 1 ? -0.33 : 0) - pointer.x * 0.008;
+    this.body.box.value.set(x, high - 0.7, (high * TALL) / aspect.value, high);
+    this.room.stand.value.copy(this.body.box.value);
+  }
+}
+
+/** Pauza: hrdina si na chvíľu sadol k ohňu v plechovke. */
+export class Rest {
+  readonly scene = new THREE.Scene();
+  private readonly uniforms = {
+    time: { value: 0 },
+    aspect: { value: 1 },
+    box: { value: new THREE.Vector4(0, 0, 1, 1) },
+    crop: { value: new THREE.Vector2(1, 1) },
+    hold: { value: new THREE.Vector2(0.75, 0.46) },
+    drift: { value: new THREE.Vector2() },
+  };
+
+  constructor(private readonly eye: Eye) {
+    this.scene.add(
+      layer(
+        restPicture,
+        this.uniforms,
+        COVER +
+          /* glsl */ `
+        void main() {
+          vec2 uv = place(at);
+          vec2 wide = vec2(1.5, 1.0), fire = vec2(0.573, 0.29);
+          // Plameň sa vlní, smerom hore viac.
+          float flame = smoothstep(0.045, 0.02, abs(uv.x - fire.x)) * smoothstep(0.215, 0.25, uv.y) * smoothstep(0.42, 0.34, uv.y);
+          vec2 lick = vec2(uv.x * 45.0, uv.y * 22.0 - time * 3.4);
+          uv.x += flame * 0.014 * smoothstep(0.21, 0.36, uv.y) * (cloud(lick) - 0.5) * 2.0;
+          uv.y += flame * 0.018 * (cloud(lick + 5.0) - 0.5);
+          // Para nad hrnčekom.
+          float steam = smoothstep(0.04, 0.015, abs(uv.x - 0.737)) * smoothstep(0.475, 0.5, uv.y) * smoothstep(0.6, 0.55, uv.y);
+          uv.x += steam * 0.007 * (cloud(vec2(uv.x * 30.0, uv.y * 24.0 - time * 1.1)) - 0.5);
+          vec3 art = texture2D(picture, uv).rgb;
+          float near = length((uv - fire) * wide);
+          float warm = smoothstep(0.0, 0.14, art.r - art.b);
+          float beat = 0.5 + 0.5 * cloud(vec2(time * 5.0, 2.0));
+          vec3 color = art * (1.0 - warm * 0.3 * (1.0 - beat) * smoothstep(1.0, 0.05, near));
+          color += vec3(1.0, 0.4, 0.1) * smoothstep(0.45, 0.0, near) * (0.03 + 0.07 * beat);
+          // Iskry.
+          vec2 cell = vec2((uv.x + sin(uv.y * 14.0 + time) * 0.006) * 60.0, uv.y * 14.0 - time * 1.5);
+          vec2 id = floor(cell);
+          float spark = step(0.8, grain(id)) * smoothstep(0.16, 0.0, length((fract(cell) - 0.5) * vec2(1.0, 2.8)));
+          color += vec3(1.0, 0.5, 0.12) * spark * smoothstep(0.05, 0.01, abs(uv.x - fire.x)) * smoothstep(0.36, 0.4, uv.y) * smoothstep(0.62, 0.42, uv.y);
+          // Dážď len vonku na ulici.
+          float outside = smoothstep(0.02, 0.1, art.b - art.r) * smoothstep(0.43, 0.47, uv.x) * smoothstep(0.7, 0.66, uv.x) * step(0.6, uv.y);
+          color += vec3(0.4, 0.58, 0.8) * outside * (rain(uv * wide, 80.0, time * 3.0) + rain(uv * wide + 3.0, 130.0, time * 3.8)) * 0.28;
+          gl_FragColor = vec4(color, 1.0);
+          #include <colorspace_fragment>
+        }`,
+      ),
+    );
+  }
+
+  resize(aspect: number): void {
+    this.uniforms.aspect.value = aspect;
+    cover(aspect, 1.03, this.uniforms.crop.value);
+  }
+
+  update(_dt: number, time: number): void {
+    const { pointer } = this.eye;
+    this.uniforms.time.value = time;
+    this.uniforms.drift.value.set(pointer.x * 0.007, pointer.y * 0.004);
   }
 }

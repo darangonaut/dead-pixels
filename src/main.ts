@@ -166,7 +166,7 @@ async function toggleStyle(): Promise<void> {
     else stage?.stop();
     renderShop();
   } else {
-    const screen = [over, victory, dailyScreen].find((one) => !one.hidden);
+    const screen = [over, victory, dailyScreen, pausedScreen].find((one) => !one.hidden);
     if (solid && screen) {
       title.stop();
       void backdrop(screen);
@@ -177,6 +177,8 @@ async function toggleStyle(): Promise<void> {
   }
   if (game && renderer) {
     const current = game;
+    // V pauze sa údaje hore neprekresľujú, ikona granátu by ostala z druhého vzhľadu.
+    updateHud(current);
     renderer.destroy();
     renderer = null;
     host.innerHTML = '';
@@ -239,6 +241,7 @@ async function backdrop(screen: HTMLElement): Promise<void> {
   if (!view || !solid || screen.hidden) return;
   if (screen === over) view.over(over);
   else if (screen === victory) view.victory(victory);
+  else if (screen === pausedScreen) view.pause(screen);
   else view.daily(screen);
 }
 /** Scéna zakrýva celú hru, tá sa pod ňou nemusí kresliť. */
@@ -687,8 +690,10 @@ const playing = () =>
 
 function setPaused(next: boolean): void {
   if (next && !playing()) return;
+  if (paused && !next) stage?.stop();
   paused = next;
   pausedScreen.hidden = !next;
+  if (next) void backdrop(pausedScreen);
   controls.reset();
   if (next) sound.suspend();
   else {

@@ -279,7 +279,7 @@ body.solid {
   width: 66px;
   height: 66px;
   image-rendering: auto;
-  background: #15161a;
+  background: radial-gradient(circle at 40% 35%, #5a5650, #24252a 80%);
   border-radius: 1px;
   box-shadow: none;
 }
@@ -475,13 +475,13 @@ body.solid {
   image-rendering: auto;
 }
 
-.solid :is(#over, #victory, #daily) > .stage {
+.solid :is(#over, #victory, #daily, #paused) > .stage {
   position: absolute;
   inset: 0;
   z-index: 0;
 }
 
-.solid :is(#over, #victory, #daily)::before {
+.solid :is(#over, #victory, #daily, #paused)::before {
   position: absolute;
   inset: 0;
   z-index: 1;
@@ -489,7 +489,7 @@ body.solid {
   content: '';
 }
 
-.solid :is(#over, #victory, #daily) > :not(.stage) {
+.solid :is(#over, #victory, #daily, #paused) > :not(.stage) {
   position: relative;
   z-index: 2;
 }
@@ -611,6 +611,10 @@ body.solid {
   text-align: left;
   background: linear-gradient(90deg, rgb(3 4 6 / 94%) 20%, rgb(3 4 6 / 60%) 60%, rgb(3 4 6 / 40%));
   backdrop-filter: grayscale(0.8) blur(3px);
+}
+
+.solid #paused::before {
+  background: linear-gradient(90deg, rgb(3 4 6 / 70%) 26%, transparent 52%);
 }
 
 .solid #paused h1 {

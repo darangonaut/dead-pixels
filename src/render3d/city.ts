@@ -73,7 +73,8 @@ export function buildCity(map: CityMap): City {
           addGround(site, x, y, plane, shell);
           addLitter(x, y, shell);
           if (t === Tile.Car && !(v(x, y) & 0x20)) car(site, x, y, solid, lit);
-          else if (t === Tile.Tree) tree(solid, mx, mz, cellNoise(x, y, 5));
+          else if (t === Tile.Tree)
+            tree(solid, mx, mz, cellNoise(x, y, 5), map.district === 'hospital');
           else if (t === Tile.Lamp) lampPost(solid, mx, mz);
           else if (t === Tile.Crate) crate(site, solid, mx, mz, cellNoise(x, y, 8));
           else if (t === Tile.Pillar) pillar(solid, mx, mz);

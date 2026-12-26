@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { cellNoise } from '@/game/map';
 import { noise, type V3 } from './body';
 import { type Kit, shade } from './kit';
-import { dented, limb, loft, mix, sack, Spot } from './shapes';
+import { dented, limb, loft, sack, Spot } from './shapes';
 
 export interface CarLook {
   color: number;
@@ -16,12 +16,14 @@ const SEDAN: readonly Station[] = [
   [-1.84, 0.6, 0.42, 0.62, 0.76],
   [-1.78, 0.69, 0.34, 0.72, 0.87],
   [-1.6, 0.74, 0.29, 0.78, 0.93],
-  [-1.3, 0.76, 0.27, 0.8, 0.95],
+  [-1.4, 0.755, 0.275, 0.795, 0.945],
+  [-1.15, 0.763, 0.265, 0.805, 0.945],
   [-0.9, 0.765, 0.26, 0.81, 0.93],
   [-0.45, 0.77, 0.26, 0.81, 0.92],
   [0, 0.77, 0.26, 0.8, 0.91],
   [0.45, 0.77, 0.26, 0.79, 0.91],
-  [0.88, 0.765, 0.26, 0.77, 0.92],
+  [0.75, 0.768, 0.26, 0.78, 0.915],
+  [1, 0.763, 0.265, 0.76, 0.91],
   [1.2, 0.76, 0.27, 0.74, 0.88],
   [1.5, 0.74, 0.29, 0.7, 0.82],
   [1.72, 0.69, 0.33, 0.62, 0.74],
@@ -30,8 +32,10 @@ const SEDAN: readonly Station[] = [
 const VAN: readonly Station[] = [
   [-1.82, 0.7, 0.36, 1.78, 1.9],
   [-1.76, 0.76, 0.32, 1.84, 1.98],
-  [-1.2, 0.78, 0.3, 1.86, 2.01],
-  [-0.6, 0.78, 0.3, 1.86, 2.01],
+  [-1.5, 0.775, 0.31, 1.855, 2],
+  [-1.15, 0.78, 0.3, 1.86, 2.01],
+  [-0.75, 0.78, 0.3, 1.86, 2.01],
+  [-0.35, 0.78, 0.3, 1.86, 2.01],
   [0, 0.78, 0.3, 1.86, 2],
   [0.5, 0.78, 0.3, 1.82, 1.96],
   [0.62, 0.77, 0.3, 1.7, 1.86],
@@ -55,15 +59,21 @@ function pane(spot: Spot, corners: readonly [V3, V3, V3, V3], broken: boolean, t
     const q = corners[(i + 1) % 4]!;
     if (!broken) points.push(p, q, mid);
     else
-      for (let j = 0; j < 3; j++)
+      for (let j = 0; j < 3; j++) {
+        // V gume ostalo len zopár nízkych črepov, zvyšok je na zemi.
+        const n = noise(p, 3, i * 3 + j + 1);
+        if (n < 0.42) continue;
+        const from = (j + 0.1) / 3;
         points.push(
-          between(p, q, j / 3),
-          between(p, q, (j + 1) / 3),
-          between(between(p, q, (j + 0.5) / 3), mid, 0.06 + noise(p, 3, i * 3 + j) * 0.4),
+          between(p, q, from),
+          between(p, q, from + 0.26),
+          between(between(p, q, from + n * 0.24), mid, 0.06 + (n - 0.42) * 0.3),
         );
+      }
   });
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(points.flat(), 3));
+  if (!points.length) return;
   g.computeVertexNormals();
   spot.put(g, tint);
 }
@@ -80,12 +90,16 @@ export function addCar(kit: Kit, lit: Kit, look: CarLook, x: number, z: number, 
   const dents = [1, 2, 3].map((k) => ({
     x: roll(k) * 3.4 - 1.7,
     z: roll(k + 3) < 0.5 ? -0.75 : 0.75,
-    deep: 0.08 + roll(k + 6) * 0.14,
+    deep: (0.08 + roll(k + 6) * 0.14) * (ambulance ? 0.5 : 1),
   }));
   const press = (px: number, py: number, pz: number): V3 => {
     let [dy, dz] = [0, 0];
     for (const dent of dents) {
-      const near = Math.max(0, 1 - Math.hypot(px - dent.x, (pz - dent.z) * 1.2) / 0.55);
+      const near = THREE.MathUtils.smoothstep(
+        1 - Math.hypot(px - dent.x, (pz - dent.z) * 1.2) / 0.7,
+        0,
+        1,
+      );
       dz -= Math.sign(dent.z) * near * dent.deep;
       if (py > 0.6 && !ambulance) dy -= near * dent.deep * 0.5;
     }
@@ -106,14 +120,21 @@ export function addCar(kit: Kit, lit: Kit, look: CarLook, x: number, z: number, 
       ...half.map(([y, dz]) => press(sx, y, dz)),
     ].reverse();
   });
-  const rust = burnt ? 0x4a2c1c : 0x57321c;
-  const shell = loft(body, 0.62);
-  spot.paint(shell, (px, py, pz) => {
-    const spots = noise([px, py, pz], 2.6, seed) + (py < 0.5 ? 0.12 : 0);
-    if (spots > 0.76) return mix(color, rust, ambulance ? 0.2 : 0.5);
-    if (spots > 0.64) return mix(color, rust, ambulance ? 0.07 : 0.25);
-    return py < 0.42 ? shade(color, 0.6) : color;
-  });
+  const { smoothstep } = THREE.MathUtils;
+  const [rust, dirt] = [new THREE.Color(0x3a2012), new THREE.Color(0x14110d)];
+  /** Hrdza ide zdola od prahov, okolo kolies a z koncov, hore sú len matné mapy. */
+  const weather = (c: THREE.Color, px: number, py: number, pz: number): void => {
+    const patch = noise([px, py, pz], 2.2, seed) * 0.65 + noise([px, py, pz], 5, seed + 3) * 0.35;
+    const sill = 1 - smoothstep(py, 0.28, 0.62);
+    const arch = 1 - smoothstep(Math.hypot(Math.abs(px) - 1.12, py - 0.36), 0.36, 0.62);
+    const edge = smoothstep(Math.abs(px), 1.6, 1.85) * 0.5;
+    const eaten = Math.max(sill, arch, edge) * smoothstep(patch, 0.2, 0.52);
+    const spots = smoothstep(patch, 0.58, 0.8) * (burnt ? 0.8 : ambulance ? 0.25 : 0.4);
+    c.multiplyScalar(0.86 + patch * 0.28)
+      .lerp(rust, Math.max(eaten * 0.85, spots))
+      .lerp(dirt, sill * 0.45);
+  };
+  spot.stain(loft(body, 1.25), color, weather);
 
   if (ambulance) {
     const tint = burnt ? 0x050506 : 0x18222c;
@@ -181,10 +202,8 @@ export function addCar(kit: Kit, lit: Kit, look: CarLook, x: number, z: number, 
     ];
     for (const s of [-1, 1])
       for (const post of posts(s)) spot.put(limb(post, [0.05, 0.04], 4), shade(color, 0.85));
-    spot.paint(
-      dented(1.28, 0.11, 1.2, 0.05, seed, burnt ? 0.12 : 0.05).translate(-0.23, 1.34, 0),
-      (px, py, pz) => (noise([px, py, pz], 3, seed + 4) > 0.66 ? mix(color, rust, 0.3) : color),
-    );
+    const roof = dented(1.28, 0.11, 1.2, 0.05, seed, burnt ? 0.12 : 0.05);
+    spot.stain(roof.translate(-0.23, 1.34, 0), color, weather);
     const [r, l] = [posts(1), posts(-1)];
     const tint = 0x1b2630;
     const window = (k: number, a: V3, b: V3, c: V3, d: V3) => {
@@ -203,7 +222,8 @@ export function addCar(kit: Kit, lit: Kit, look: CarLook, x: number, z: number, 
       const s = roll(31) < 0.5 ? 1 : -1;
       spot.box(black, 0.9, 0.46, 0.03, 0.27, 0.38, s * 0.765);
       const door = dented(0.88, 0.5, 0.06, 0.028, seed, 0.03).translate(-0.44, 0, 0);
-      spot.put(door, color, 0.72, 0.36, s * 0.79, [0, s * 0.4, 0]);
+      door.rotateY(s * 0.4).translate(0.72, 0.36, s * 0.79);
+      spot.stain(door, color, weather);
     } else if (open < 0.75) {
       spot.box(black, 0.44, 0.02, 1.1, -1.53, 0.94, 0);
       const lid = dented(0.5, 0.05, 1.2, 0.024, seed, 0.03).translate(-0.25, 0, 0);

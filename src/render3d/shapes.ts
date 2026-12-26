@@ -6,10 +6,6 @@ import type { Kit } from './kit';
 
 type Turn = [number, number, number];
 
-/** Farba `a` zmiešaná s `b`. */
-export const mix = (a: number, b: number, t: number): number =>
-  new THREE.Color(a).lerp(new THREE.Color(b), t).getHex();
-
 /** Posunie každý vrchol a dopočíta hladké normály. */
 function warp(source: THREE.BufferGeometry, move: (p: THREE.Vector3) => void) {
   source.deleteAttribute('uv');
@@ -136,6 +132,24 @@ export class Spot {
   put(g: THREE.BufferGeometry, color: number, x = 0, y = 0, z = 0, turn?: Turn): this {
     if (turn) g.applyMatrix4(new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(...turn)));
     this.kit.add(g.translate(x, y, z), color, this.X, 0, this.Z, [0, this.turn, 0]);
+    return this;
+  }
+  /** Plynulé škvrny: `tint` upraví farbu vrcholu podľa jeho miesta na veci. */
+  stain(
+    source: THREE.BufferGeometry,
+    color: number,
+    tint: (c: THREE.Color, x: number, y: number, z: number) => void,
+  ): this {
+    const g = source.index ? source.toNonIndexed() : source;
+    const local = g.getAttribute('position').clone();
+    this.put(g, color);
+    // Kit medzitým farbu stlmil, miešať sa musí až s výsledkom.
+    const colors = g.getAttribute('color');
+    const c = new THREE.Color();
+    for (let i = 0; i < local.count; i++) {
+      tint(c.fromBufferAttribute(colors, i), local.getX(i), local.getY(i), local.getZ(i));
+      colors.setXYZ(i, c.r, c.g, c.b);
+    }
     return this;
   }
   /** Farbu dostane každý trojuholník podľa svojho stredu: hrdza, špina, pruhy. */

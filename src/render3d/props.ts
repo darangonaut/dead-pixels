@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
 import { carBurnt, cellNoise, type CityMap } from '@/game/map';
 import { noise, type V3 } from './body';
 import { addCar } from './car';
@@ -27,7 +28,7 @@ export function car({ v }: Site, x: number, y: number, kit: Kit, lit: Kit): void
 }
 
 /** Polosuchý strom: pokrútené konáre, korene a zopár listov, ktoré ešte neopadali. */
-export function tree(kit: Kit, X: number, Z: number, n: number): void {
+export function tree(kit: Kit, X: number, Z: number, n: number, potted = false): void {
   const spot = new Spot(kit, X, Z, n * 6.28);
   const roll = (k: number) => cellNoise(Math.floor(X), Math.floor(Z), 500 + k);
   const bark = [0x4e3d30, 0x453a32, 0x584638][Math.floor(n * 3)]!;
@@ -47,7 +48,20 @@ export function tree(kit: Kit, X: number, Z: number, n: number): void {
     ),
     bark,
   );
-  for (let i = 0; i < 5; i++) {
+  if (potted) {
+    const profile = [
+      [0, 0],
+      [0.56, 0],
+      [0.72, 0.5],
+      [0.8, 0.52],
+      [0.8, 0.64],
+      [0.68, 0.64],
+      [0.66, 0.54],
+    ].map(([r, y]) => new THREE.Vector2(r, y));
+    spot.put(toCreasedNormals(new THREE.LatheGeometry(profile, 18), 0.6), 0x8f918e);
+    spot.put(sack(1.36, 0.16, 1.36, n * 9, { square: 1 }), 0x2e241b, 0, 0.46, 0);
+  }
+  for (let i = 0; i < (potted ? 0 : 5); i++) {
     const a = i * 1.26 + roll(5 + i);
     const long = 0.45 + roll(10 + i) * 0.35;
     const [c, s] = [Math.cos(a), Math.sin(a)];

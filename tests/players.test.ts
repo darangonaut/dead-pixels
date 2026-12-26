@@ -132,4 +132,22 @@ describe('čo našli skúšobní hráči', () => {
     expect(game.cash).toBe(25);
     expect(game.takeEvents()).toContainEqual({ type: 'pickup', kind: 'cash', weapon: undefined });
   });
+
+  it('na posledné dve zombie z hordy ukazuje šípka', () => {
+    const game = new Game(1, 2);
+    const room = game.map.rooms.find((r) => r.encounter === 'horde')!;
+    const p = game.player;
+    [p.x, p.y, p.hp] = [room.entry.x, room.entry.y, 1e6];
+    game.outage = null;
+    game.update(1 / 60, idle);
+    expect(game.hordeRemaining).toBeGreaterThan(2);
+    expect(game.objective).toBeNull();
+    for (let t = 0; t < 40 && game.hordeRemaining! > 1; t += 1 / 60) {
+      game.zombies = game.zombies.slice(-1);
+      p.hp = 1e6;
+      game.update(1 / 60, idle);
+    }
+    expect(game.hordeRemaining).toBe(1);
+    expect(game.objective).toBe(game.zombies[0]);
+  });
 });

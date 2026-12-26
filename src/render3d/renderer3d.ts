@@ -855,11 +855,7 @@ export class Renderer3D implements View {
     });
     const goal = game.objective;
     const p = game.player;
-    this.arrow.visible =
-      !!goal &&
-      Math.hypot(goal.x - p.x, goal.y - p.y) > 48 &&
-      game.hordeRemaining === null &&
-      game.respawn <= 0;
+    this.arrow.visible = !!goal && Math.hypot(goal.x - p.x, goal.y - p.y) > 48 && game.respawn <= 0;
     if (goal && this.arrow.visible) {
       const a = Math.atan2(goal.y - p.y, goal.x - p.x);
       this.arrow.position.set((p.x + Math.cos(a) * 20) * U, 0.25, (p.y + Math.sin(a) * 20) * U);

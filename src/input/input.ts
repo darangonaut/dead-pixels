@@ -43,7 +43,9 @@ export class Controls {
     };
     on(window, 'keydown', (e) => {
       this.keys.add(e.key.toLowerCase());
-      if (e.key >= '1' && e.key <= '5') this.select = Number(e.key) - 1;
+      // Podľa miesta klávesu: na slovenskej klávesnici alebo so Shiftom kláves 1 číslo nenapíše.
+      const digit = /^(?:Digit|Numpad)([1-5])$/.exec(e.code);
+      if (digit) this.select = Number(digit[1]) - 1;
       if (e.key.toLowerCase() === 'g') this.grenade = true;
       if (e.key.toLowerCase() === 'f' && !e.repeat) this.light = true;
       if (e.key.toLowerCase() === 'v' && !e.repeat) this.focus = true;

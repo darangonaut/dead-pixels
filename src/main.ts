@@ -321,8 +321,18 @@ function renderTexts(): void {
     .querySelectorAll('.style-toggle')
     .forEach((b) => (b.textContent = t(solid ? 'styleSolid' : 'stylePixel')));
   const touch = window.matchMedia('(pointer: coarse)').matches;
-  $('.paused-hint').textContent = touch ? '' : t('pausedHint');
-  $('.controls').textContent = touch ? t('controlsTouch') : t('controlsDesktop');
+  const controlsText = t(touch ? 'controlsTouch' : 'controlsDesktop');
+  $('.controls').textContent = controlsText;
+  $('.paused-hint').textContent = touch ? controlsText : `${controlsText} · ${t('pausedHint')}`;
+  for (const [button, label] of [
+    ['.pause-btn', 'paused'],
+    ['.mute', 'labelSound'],
+    ['#weapon-btn', 'labelWeapon'],
+    ['#grenade-btn', 'labelGrenade'],
+    ['#light-btn', 'labelLight'],
+    ['#focus-btn', 'labelFocus'],
+  ] as const)
+    $(button).setAttribute('aria-label', t(label));
   const best = readBest();
   $('.best').textContent = best > 0 ? `${t('best')}: ${best}` : '';
   const today = readDaily().find((r) => r.key === todayKey());

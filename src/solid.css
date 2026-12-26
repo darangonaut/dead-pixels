@@ -36,6 +36,12 @@ body.solid {
   outline: none;
 }
 
+.solid .langs button.active,
+.solid .langs button.active:is(:hover, :focus-visible) {
+  color: var(--ink);
+  background: var(--text);
+}
+
 .solid button.big {
   padding: 12px 44px 13px;
   font-size: 27px;
@@ -625,6 +631,13 @@ body.solid {
 .solid #paused h1 {
   margin-bottom: 1.6vh;
   font-size: clamp(56px, 11vh, 110px);
+}
+
+.solid #paused .paused-hint {
+  max-width: 26em;
+  margin-top: 10px;
+  font-size: 17px;
+  line-height: 1.5;
 }
 
 .solid #paused button {

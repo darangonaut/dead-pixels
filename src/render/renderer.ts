@@ -744,7 +744,7 @@ export class Renderer implements View {
     // Šípka k ďalším dverám / heliportu (kým nie je horda).
     const goal = game.objective;
     const far = goal && Math.hypot(goal.x - p.x, goal.y - p.y) > 48;
-    this.arrow.visible = !!far && game.hordeRemaining === null && game.respawn <= 0;
+    this.arrow.visible = !!far && game.respawn <= 0;
     if (goal && this.arrow.visible) {
       const a = Math.atan2(goal.y - p.y, goal.x - p.x);
       this.arrow.position.set(

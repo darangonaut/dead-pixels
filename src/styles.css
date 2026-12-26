@@ -212,6 +212,7 @@ button.big {
 }
 
 .paused-hint {
+  max-width: 46em;
   margin: 0;
   font-size: 14px;
   color: var(--muted);

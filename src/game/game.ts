@@ -1955,8 +1955,19 @@ export class Game {
     );
   }
 
-  /** Kam ísť ďalej: otvorená výstupná brána aktuálneho úseku alebo heliport. */
+  /** Kam ísť ďalej: otvorená výstupná brána úseku alebo heliport, pri horde posledné dve zombie. */
   get objective(): Vec | null {
+    const left = this.hordeRemaining;
+    if (left !== null) {
+      if (left > 2 || this.hordeQueue.length) return null;
+      const p = this.player;
+      const way = (z: Vec) => Math.hypot(z.x - p.x, z.y - p.y);
+      return (
+        this.zombies
+          .filter((z) => z.room === this.hordeRoom && z.state !== 'lying')
+          .sort((a, b) => way(a) - way(b))[0] ?? null
+      );
+    }
     const room = this.map.rooms[this.room];
     if (!room) return null;
     if (room.encounter === 'exit') return this.map.exit;

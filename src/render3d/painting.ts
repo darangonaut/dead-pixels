@@ -170,10 +170,11 @@ export class Street {
     // Pozadie a hrdina sa posúvajú opačne, tak má kresba hĺbku.
     const lean = aim.value.x - 0.5;
     this.ground.drift.value.set(lean * 0.02, (aim.value.y - 0.5) * 0.01);
-    const high = 1.12;
+    // Záber od pása hore: ľavá ruka so zbraňou je na kresbe otočená naopak a musí ostať pod okrajom.
+    const high = 1.82;
     const wide = (high * TALL) / aspect.value;
-    const x = Math.min(0.56, 0.95 - wide * 0.5) - lean * 0.02;
-    const y = -0.42 + Math.sin(time * 1.4) * 0.003;
+    const x = 0.97 - wide * 0.49 - lean * 0.02;
+    const y = 0.66 - high + Math.sin(time * 1.4) * 0.003;
     this.hero.box.value.set(x, y, wide, high);
     // Kde na kresbe drží baterku.
     from.value.set((x + (0.705 * 2 - 1) * wide + 1) / 2, (y + (0.782 * 2 - 1) * high + 1) / 2);

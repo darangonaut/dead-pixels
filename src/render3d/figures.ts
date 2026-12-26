@@ -72,7 +72,12 @@ function model(spec: Spec, coarse = 1): Shape {
     ...(dead
       ? []
       : [slab([0.005, 0.97, 0], 0.075, 0.11, HIPS), slab([0.008, 0.9, 0], 0.082, 0.108, HIPS)]),
-    slab([collar[0] - 0.02, collar[1] - 0.05, 0], 0.13, 0.08, SPINE),
+    slab(
+      [collar[0] - 0.02, collar[1] - (dead ? 0.05 : 0.045), 0],
+      dead ? 0.13 : 0.155,
+      0.08,
+      SPINE,
+    ),
     {
       a: collar,
       b: [head[0] - 0.04, head[1] - 0.08, 0],
@@ -91,7 +96,9 @@ function model(spec: Spec, coarse = 1): Shape {
   joint(ARMS, [collar[0] - 0.03, collar[1] - 0.06, 0]);
   SIDES.forEach((side, s) => {
     const [elbow, wrist] = spec.arms[s]!.map((p) => [p[0], p[1], side * p[2] * wide] as const);
-    const shoulder: V3 = [collar[0] - 0.03, collar[1] - 0.06, side * 0.205 * wide];
+    const shoulder: V3 = dead
+      ? [collar[0] - 0.03, collar[1] - 0.06, side * 0.205 * wide]
+      : [collar[0] - 0.03, collar[1] - 0.045, side * 0.228];
     joint(ARM[s]!, shoulder);
     joint(FORE[s]!, elbow!);
     const mid = (a: V3, b: V3, t: number): V3 => [
@@ -194,11 +201,14 @@ function model(spec: Spec, coarse = 1): Shape {
     ]);
 
     const hip: V3 = [0, 0.92, side * 0.095 * wide];
-    const knee: V3 = [0.05, 0.5, side * 0.115 * wide];
+    // Živý stojí vzpriamene a mierne rozkročený, mŕtvy má podlomené kolená.
+    const out = dead ? 0 : 0.03;
+    const knee: V3 = [dead ? 0.05 : 0.022, 0.5, side * (dead ? 0.115 : 0.128) * wide];
     const ankle: V3 = [-0.03, 0.09, side * 0.12 * wide];
+    const calf: V3 = [-0.005, 0.36, side * (0.12 + out * 0.6) * wide];
     const shoe = (a: V3, b: V3, ra: number, rb: number): Blob => ({
-      a: [a[0], a[1], side * a[2] * wide],
-      b: [b[0], b[1], side * b[2] * wide],
+      a: [a[0], a[1], side * (a[2] + out) * wide],
+      b: [b[0], b[1], side * (b[2] + out) * wide],
       ra: r(ra),
       rb: r(rb),
       bone: SHIN[s]!,
@@ -219,7 +229,7 @@ function model(spec: Spec, coarse = 1): Shape {
       },
       {
         a: knee,
-        b: [-0.005, 0.36, side * 0.12 * wide],
+        b: calf,
         ra: r(dead ? 0.06 : 0.073),
         rb: r(dead ? 0.063 : 0.071),
         bone: SHIN[s]!,
@@ -227,8 +237,8 @@ function model(spec: Spec, coarse = 1): Shape {
         soft: 0.03,
       },
       {
-        a: [-0.005, 0.36, side * 0.12 * wide],
-        b: dead ? ankle : [-0.018, 0.25, side * 0.12 * wide],
+        a: calf,
+        b: dead ? ankle : [-0.016, 0.25, side * (0.12 + out * 0.8) * wide],
         ra: r(dead ? 0.062 : 0.071),
         rb: r(dead ? 0.04 : 0.068),
         bone: SHIN[s]!,
@@ -1010,7 +1020,7 @@ float folds(vec3 p) {
   float b = 1.0 - abs(2.0 * lump(q * vec3(13.0, 22.0, 13.0) + 5.0) - 1.0);
   // Tvár a topánky záhyby nemajú.
   float k = smoothstep(0.17, 0.24, p.y) * (1.0 - smoothstep(1.5, 1.56, p.y));
-  return k * (a * a * 0.013 + b * b * 0.005) + lump(p * 130.0) * 0.0007;
+  return k * (a * a * 0.008 + b * b * 0.003) + lump(p * 130.0) * 0.0007;
 }`;
 
 function flesh(color = 0xffffff, emissive = 0, cloth = false): THREE.MeshLambertMaterial {
@@ -1561,7 +1571,7 @@ function alive(jacket: number, tee: number, pants: number, scarf = 0, armour = f
       case 'pack':
         return solid(0x5a4130);
       case 'plate':
-        return solid(PLATE);
+        return solid(0x3a4034);
       case 'pouch':
         return solid(0x3a3528);
       case 'hair':
@@ -1611,15 +1621,6 @@ const shapesAlive = new Map<string, Shape>();
 
 /** Hrdina: kožená bunda, červená šatka, batoh, baterka na pleci a zbraň, ktorú práve drží. */
 export function hero(weapons: readonly WeaponId[], armour = false, fine = false) {
-  const pad = (a: V3, b: V3, r: number, bone: number): Blob => ({
-    a,
-    b,
-    ra: r,
-    rb: r,
-    bone,
-    paint: 'plate',
-    soft: 0.012,
-  });
   // Úvod, úkryt aj smrť ukazujú tú istú postavu; modelovať ju stačí raz.
   const key = `${armour}${fine}`;
   const shape =
@@ -1629,11 +1630,11 @@ export function hero(weapons: readonly WeaponId[], armour = false, fine = false)
         alive(0x4e3020, 0x9a958a, 0x2c3440, 0x741a14, armour),
         [
           [
-            [0.3, 1.13, 0.24],
+            [0.29, 1.11, 0.18],
             [0.58, 1.215, 0.02],
           ],
           [
-            [0.06, 1.13, 0.3],
+            [0.01, 1.12, 0.262],
             [0.3, 1.19, 0.12],
           ],
         ],
@@ -1766,17 +1767,6 @@ export function hero(weapons: readonly WeaponId[], armour = false, fine = false)
               soft: 0.012,
             },
           ]),
-          // Kúpené pancierovanie vidno: pláty na hrudi, ramenách a kolenách.
-          ...(armour
-            ? [
-                pad([0.13, 1.27, -0.07], [0.13, 1.27, 0.07], 0.065, SPINE),
-                pad([0.12, 1.36, -0.05], [0.12, 1.36, 0.05], 0.055, SPINE),
-                ...SIDES.flatMap((side, i) => [
-                  pad([0, 1.415, side * 0.225], [0, 1.35, side * 0.262], 0.088, ARM[i]!),
-                  pad([0.092, 0.545, side * 0.12], [0.088, 0.45, side * 0.12], 0.062, SHIN[i]!),
-                ]),
-              ]
-            : []),
         ],
         true,
       ),
@@ -1805,6 +1795,22 @@ export function hero(weapons: readonly WeaponId[], armour = false, fine = false)
   // Vrecká na zásobníky, pracky a opasok sú vlastné kúsky, aby mali hrany.
   const gear = new Kit(true);
   if (armour) {
+    // Kúpené pancierovanie: plát na hrudi, chrániče pliec a kolien.
+    gear.soft(PLATE, 0.05, 0.185, 0.235, 0.17, 1.165, 0, 0.022);
+    gear.soft(shade(PLATE, 0.75), 0.05, 0.03, 0.2, 0.175, 1.262, 0, 0.012);
+    SIDES.forEach((side, i) => {
+      const cup = new THREE.SphereGeometry(1, 24, 10, 0, Math.PI * 2, 0, 1.45);
+      wear(
+        ARM[i]!,
+        new Kit(true).add(cup.scale(0.092, 0.092, 0.1), PLATE, -0.002, 1.408, side * 0.236, [
+          side * 0.7,
+          0,
+          0,
+        ]),
+      );
+      const knee = new THREE.SphereGeometry(1, 20, 12).scale(0.04, 0.088, 0.064);
+      wear(SHIN[i]!, new Kit(true).add(knee, PLATE, 0.074, 0.5, side * 0.13));
+    });
     for (const z of [-0.09, 0, 0.09])
       gear
         .soft(0x46402f, 0.05, 0.1, 0.072, 0.178, 1.055, z, 0.012)
@@ -1814,8 +1820,8 @@ export function hero(weapons: readonly WeaponId[], armour = false, fine = false)
       .soft(0x17181a, 0.012, 0.016, 0.21, 0.182, 1.205, 0, 0.005)
       .soft(0x17181a, 0.012, 0.016, 0.19, 0.182, 1.25, 0, 0.005)
       // Vysielačka na hrudi.
-      .soft(0x1b1d20, 0.032, 0.085, 0.045, 0.186, 1.215, -0.062, 0.008)
-      .tube(0x0f1011, 0.0045, 0.1, 0.186, 1.295, -0.074, 6);
+      .soft(0x1b1d20, 0.032, 0.085, 0.045, 0.202, 1.23, -0.072, 0.008)
+      .tube(0x0f1011, 0.0045, 0.1, 0.202, 1.31, -0.084, 6);
     wear(SPINE, gear);
   }
   SIDES.forEach((side, i) => {
@@ -1830,10 +1836,10 @@ export function hero(weapons: readonly WeaponId[], armour = false, fine = false)
           .soft(0x0f0f10, 0.04, 0.05, 0.026, 0.015, 0.85, z + 0.106, 0.008),
       );
     // Podrážka, opätok a šnúrky.
-    const foot = side * 0.134;
+    const foot = side * 0.165;
     const boot = new Kit(true)
       .soft(0x14120f, 0.25, 0.026, 0.098, 0.052, -0.002, foot, 0.012, [0, -side * 0.1, 0])
-      .soft(0x14120f, 0.075, 0.034, 0.092, -0.058, -0.002, side * 0.122, 0.01);
+      .soft(0x14120f, 0.075, 0.034, 0.092, -0.058, -0.002, side * 0.154, 0.01);
     for (let k = 0; k < 5; k++)
       boot.soft(
         0x16110c,
@@ -1842,7 +1848,7 @@ export function hero(weapons: readonly WeaponId[], armour = false, fine = false)
         0.05,
         0.088 - k * 0.022,
         0.096 + k * 0.024 + (k > 2 ? (k - 2) * 0.014 : 0),
-        side * 0.13,
+        side * 0.162,
         0.004,
         [0, 0, 0.5],
       );

@@ -87,8 +87,9 @@ function beam(): THREE.Mesh {
     fragmentShader: /* glsl */ `
       uniform float power; varying float along; varying vec3 n; varying vec3 eye;
       void main() {
+        // Na hrane vyjde pri vyhladzovaní aj viac než 1 a mocnina by nemala výsledok.
         float edge = pow(abs(dot(normalize(n), normalize(eye))), 2.2);
-        float a = edge * pow(1.0 - along, 1.7) * smoothstep(0.0, 0.03, along) * 0.2 * power;
+        float a = edge * pow(max(0.0, 1.0 - along), 1.7) * smoothstep(0.0, 0.03, along) * 0.2 * power;
         gl_FragColor = vec4(vec3(1.0, 0.9, 0.7) * a, 1.0);
       }`,
   });
@@ -677,13 +678,20 @@ class Hideout implements Set3D {
     this.turn += (-0.95 + pointer.x * 0.35 - this.turn) * Math.min(1, dt * 4);
     figure.root.rotation.y = this.turn + Math.sin(time * 0.5) * 0.06;
     figure.walk(0.1, 0);
-    // Rozkročený postoj, váha na zadnej nohe.
-    const [left, right] = figure.legs as [THREE.Object3D, THREE.Object3D];
-    left.rotation.set(0.13, 0.1, 0.2);
-    right.rotation.set(-0.12, -0.2, -0.14);
+    // Uvoľnený postoj: ľavá noha kúsok vpredu, špičky von, zbraň sklonená, pohľad spod obočia.
+    const [left, right, leftShin, rightShin] = [8, 10, 9, 11].map((n) => figure.bones[n]!.rotation);
+    left!.set(0, 0.12, 0.14);
+    leftShin!.z = -0.14;
+    right!.set(0, -0.3, -0.05);
+    rightShin!.z = 0.05;
+    figure.arms.rotation.z = -0.16;
     // Dych.
     figure.bones[1]!.rotation.z = Math.sin(time * 1.5) * 0.012;
-    figure.bones[2]!.rotation.set(0, Math.sin(time * 0.7) * 0.12, Math.sin(time * 1.5) * 0.015);
+    figure.bones[2]!.rotation.set(
+      0,
+      Math.sin(time * 0.7) * 0.12,
+      Math.sin(time * 1.5) * 0.015 - 0.07,
+    );
     figure.root.updateMatrixWorld(true);
     const from = figure.eyes.getWorldPosition(new THREE.Vector3());
     const dir = new THREE.Vector3(1, -0.16, 0)

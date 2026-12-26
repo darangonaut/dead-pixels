@@ -1,15 +1,23 @@
 import * as THREE from 'three';
 import type { Carry } from '@/game/game';
 import type { ShopItemId } from '@/game/shop';
+import { type CityMap, Tile } from '@/game/map';
 import { WEAPON_ORDER } from '@/game/weapons';
+import { addBuilding } from './buildings';
 import { addCar } from './car';
 import { type Figure, helicopter, hero, MOODS, warmUp, zombie } from './figures';
 import { Fire } from './fire';
 import { goods, weapon } from './gear';
+import { Pace } from './pace';
 import { BLOOD, Gore, POOL } from './gore';
-import { GLOW, Kit, LIT, shade, splat } from './kit';
+import { CELL, GLOW, Kit, LIT, shade, splat } from './kit';
+import { Shell, Skin } from './shell';
+import type { Site } from './site';
+import { wallMaterial } from './surface';
 
 const FOV = 40;
+/** V hre sú domy nízke, aby nezakryli ulicu. Tu sa na ne pozerá zo zeme, preto sú väčšie. */
+const HOUSE = 1.55;
 /** Po tomto čase bez pohybu myši baterka blúdi sama (s). */
 const IDLE = 3;
 const rand = (i: number) => Math.abs(Math.sin(i * 12.9898) * 43758.5453) % 1;
@@ -100,6 +108,7 @@ class Street implements Set3D {
   private readonly glow = lamp(0xff7a2a, 30, 22, [-3.6, 1.4, -17]);
   private readonly dead: { figure: Figure; x: number; z: number; step: number; speed: number }[] =
     [];
+  private readonly stone = wallMaterial();
   private readonly rain: THREE.LineSegments;
   private readonly aim = new THREE.Vector3(0, 1.4, -14);
   private moved = -IDLE;
@@ -146,7 +155,7 @@ class Street implements Set3D {
 
     const kinds = ['walker', 'runner', 'walker', 'spitter', 'brute', 'walker', 'walker'] as const;
     kinds.forEach((kind, i) => {
-      const figure = zombie(kind);
+      const figure = zombie(kind, i * 5.3 + 2, true);
       const one = {
         figure,
         x: -2.4 + ((i * 2.9) % 6.4),
@@ -174,42 +183,41 @@ class Street implements Set3D {
   private buildStreet(): void {
     const kit = new Kit();
     const lit = new Kit(true);
-    const walls = [0x6b6258, 0x5a5f66, 0x70685a, 0x5e5450, 0x626b66];
-    for (const s of [-1, 1])
-      for (let i = 0; i < 8; i++) {
-        const k = i + (s > 0 ? 20 : 0);
-        const z = 2 - i * 7;
-        const high = 8 + rand(k) * 7;
-        const x = s * (9.4 + rand(k + 50) * 0.7);
-        kit.box(walls[k % 5]!, 6, high, 6.7, x, 0, z);
-        kit.box(0x3c3a3a, 6.3, 0.3, 6.9, x, high, z);
-        kit.box(0x2c2b2c, 6.1, 0.5, 6.8, x, 0, z);
-        // Okná s rímsou, prázdne dvere a zatlčené dosky.
-        const face = x - s * 3;
-        for (let y = 1.4; y < high - 1.6; y += 2.7)
-          for (const dz of [-2.1, 0, 2.1]) {
-            const n = rand(k * 31 + y * 7 + dz);
-            kit.box(0x8a857a, 0.16, 0.1, 1.35, face - s * 0.04, y - 0.06, z + dz);
-            (n > 0.965 ? lit : kit).box(
-              n > 0.965 ? 0x6a4418 : 0x07090c,
-              0.1,
-              1.55,
-              1.05,
-              face,
-              y,
-              z + dz,
-            );
-            kit.box(0x4a4741, 0.13, 1.55, 0.06, face - s * 0.01, y, z + dz);
-            if (n < 0.22)
-              for (const j of [0, 1, 2])
-                kit.box(0x5a4330, 0.06, 0.2, 1.5, face - s * 0.09, y + 0.2 + j * 0.45, z + dz, [
-                  (rand(k + j) - 0.5) * 0.4,
-                  0,
-                  0,
-                ]);
-          }
-      }
-    for (const s of [-1, 1]) kit.box(0x57595e, 2.6, 0.14, 62, s * 5.7, 0, -25);
+    // Domy sú tie isté ako v hre: dva rady políčok natočené fasádou do ulice.
+    const site: Site = {
+      map: { width: 80, height: 4, district: 'city' } as CityMap,
+      at: (_, y) => (y < 2 ? Tile.Building : Tile.Road),
+      v: () => 0,
+    };
+    const row = 22;
+    for (const s of [-1, 1]) {
+      const shell = new Shell();
+      const glow = new Kit(true);
+      const first = s > 0 ? 40 : 4;
+      for (let x = first; x < first + row; x++)
+        for (const y of [0, 1]) addBuilding(site, x, y, shell, glow, new Kit());
+      const place = new THREE.Matrix4()
+        .makeTranslation(s * 6.95, 0, s > 0 ? 6 - row * CELL * HOUSE : 6)
+        .multiply(new THREE.Matrix4().makeRotationY((-s * Math.PI) / 2))
+        .multiply(new THREE.Matrix4().makeScale(HOUSE, HOUSE, HOUSE))
+        .multiply(new THREE.Matrix4().makeTranslation(-first * CELL, 0, -2 * CELL));
+      const houses = shell.mesh(this.stone);
+      houses.geometry.applyMatrix4(place);
+      this.scene.add(houses);
+      if (glow.empty) continue;
+      const windows = glow.mesh(undefined, false);
+      windows.geometry.applyMatrix4(place);
+      this.scene.add(windows);
+    }
+    const path = new Shell();
+    for (const s of [-1, 1]) {
+      path.box(0x74767c, Skin.Concrete, 2.6, 0.14, 66, s * 5.75, 0, -27);
+      // Obrubník z kameňov, sem-tam jeden vypadol.
+      for (let i = 0; i < 44; i++)
+        if (rand(i + (s > 0 ? 90 : 140)) > 0.06)
+          path.box(0x9a9da6, Skin.Concrete, 0.22, 0.17, 1.46, s * 4.42, 0, 5 - i * 1.5);
+    }
+    this.scene.add(path.mesh(this.stone));
     // Stredová čiara je ošúchaná.
     for (let i = 0; i < 14; i++)
       if (rand(i + 70) > 0.25) kit.box(0x8b7f58, 0.13, 0.012, 1.7, 0, 0, 1 - i * 3.6);
@@ -255,7 +263,7 @@ class Street implements Set3D {
     );
     blood.position.set(-1.5, 0.012, -3.9);
     this.scene.add(blood);
-    const body = zombie('walker');
+    const body = zombie('walker', 0, true);
     body.eyes.visible = false;
     body.mood(MOODS.dead);
     body.relax(4);
@@ -360,7 +368,7 @@ class Hideout implements Set3D {
   private readonly cord = new THREE.Group();
   private readonly torch = new THREE.SpotLight(0xffe2ae, 0, 9, 0.42, 0.7, 1);
   private readonly cone = beam();
-  private readonly passer = zombie('walker');
+  private readonly passer = zombie('walker', 0, true);
   private readonly bench = new THREE.Group();
   private readonly guns = new Map(WEAPON_ORDER.map((id) => [id, weapon(id)] as const));
   private readonly room = new THREE.Group();
@@ -752,7 +760,7 @@ class Fallen implements Set3D {
 
     const kinds = ['walker', 'runner', 'brute', 'walker', 'spitter', 'walker', 'exploder'] as const;
     kinds.forEach((kind, i) => {
-      const figure = zombie(kind, i * 3.7 + 1);
+      const figure = zombie(kind, i * 3.7 + 1, true);
       const one = {
         figure,
         x: [-1.6, 0.5, 2.3, 1.4, -0.6, 3.4, -2.9][i]!,
@@ -997,6 +1005,7 @@ export class Stage {
   private raf = 0;
   private last = 0;
   private time = 0;
+  private readonly pace = new Pace(Math.min(1.5, window.devicePixelRatio || 1));
 
   constructor() {
     this.gl.shadowMap.enabled = true;
@@ -1066,7 +1075,7 @@ export class Stage {
 
   private resize(): void {
     const [w, h] = [window.innerWidth, window.innerHeight];
-    const ratio = Math.min(1.5, window.devicePixelRatio || 1);
+    const { ratio } = this.pace;
     this.gl.setPixelRatio(ratio);
     this.gl.setSize(w, h);
     this.camera.aspect = w / h;
@@ -1082,6 +1091,7 @@ export class Stage {
     this.last = now;
     if (!this.now || !this.host || this.host.hidden) return;
     this.time += dt;
+    if (this.pace.measure(now)) this.resize();
     this.now.update(dt, this.time);
     this.gl.render(this.now.scene, this.camera);
   }

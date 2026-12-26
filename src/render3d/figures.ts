@@ -45,7 +45,7 @@ interface Shape {
 const SIDES = [-1, 1] as const;
 
 /** Vymodeluje telo, hlavu a dlane zvlášť, lebo tvár a prsty potrebujú jemnejšiu mriežku. */
-function model(spec: Spec): Shape {
+function model(spec: Spec, coarse = 1): Shape {
   const { hunch: u, girth: g, dead } = spec;
   const wide = 0.35 + 0.65 * g;
   const limb = g ** 0.8;
@@ -321,9 +321,11 @@ function model(spec: Spec): Shape {
     );
 
   const parts = [
-    sculpt(body, 0.037, spec.painters, spec.rough),
-    sculpt(skull, dead ? 0.018 : 0.0125, spec.painters, spec.rough * 0.35),
-    ...hands.map((one) => sculpt(one, (dead ? 0.0145 : 0.011) * Math.max(1, limb), spec.painters)),
+    sculpt(body, 0.037 * coarse, spec.painters, spec.rough),
+    sculpt(skull, dead ? 0.018 * coarse : 0.0125, spec.painters, spec.rough * 0.35),
+    ...hands.map((one) =>
+      sculpt(one, (dead ? 0.0145 * coarse : 0.011) * Math.max(1, limb), spec.painters),
+    ),
   ];
   const merged = mergeGeometries(parts);
   parts.forEach((one) => one.dispose());
@@ -552,10 +554,13 @@ const ASIDE: Pose = [
 ];
 const KINDS = Object.keys(LOOKS) as ZombieKind[];
 
-const shapes = new Map<ZombieKind, Shape>();
+/** Hrubšia sieť pre hru: kamera je v nej vždy ďaleko, trojuholníkov je však stodvadsaťkrát viac. */
+const COARSE = 1.45;
+const shapes = new Map<string, Shape>();
 
-function shapeOf(kind: ZombieKind): Shape {
-  const known = shapes.get(kind);
+function shapeOf(kind: ZombieKind, fine: boolean): Shape {
+  const key = `${kind}${fine}`;
+  const known = shapes.get(key);
   if (known) return known;
   const look = LOOKS[kind];
   const ball = (
@@ -566,187 +571,191 @@ function shapeOf(kind: ZombieKind): Shape {
     soft = 0.05,
     cut = false,
   ): Blob => ({ a: at, b: at, ra: r, rb: r, bone, paint, soft, cut });
-  const shape = model({
-    ...look,
-    arms:
-      kind === 'runner'
-        ? [
-            [
-              [0.4, 1.3, 0.27],
-              [0.66, 1.36, 0.2],
-            ],
-            REACH,
-          ]
-        : kind === 'exploder'
-          ? [ASIDE, ASIDE]
-          : [HANG, REACH],
-    painters: (kind === 'boss' ? [0] : [0, 1, 2]).map((dye) =>
-      rot(look, KINDS.indexOf(kind) + 1 + dye * 7, dye),
-    ),
-    rough: 0.022,
-    dead: true,
-    eyes: kind === 'spitter' ? 0x9cff58 : kind === 'boss' ? 0xff2010 : 0xff5a28,
-    extra: ([hx, hy], [cx, cy]) => {
-      switch (kind) {
-        case 'walker':
-          // Vytrhnutý bok.
-          return [
-            ball([0.15, 1.1, 0.12], 0.075, SPINE, 'gore', 0.02, true),
-            ...[1.13, 1.085].map((y): Blob => ({
-              a: [0.1, y, 0.05],
-              b: [0.13, y - 0.015, 0.16],
-              ra: 0.012,
-              rb: 0.011,
-              bone: SPINE,
-              paint: 'bone',
-              soft: 0.008,
-            })),
-          ];
-        case 'runner':
-          // Dlhé zlepené vlasy.
-          return [-0.07, -0.025, 0.03, 0.07].map((z, i) => ({
-            a: [hx - 0.09, hy + 0.05, z] as V3,
-            b: [hx - 0.13 - i * 0.008, hy - 0.16 - (i % 2) * 0.05, z * 1.5] as V3,
-            ra: 0.035,
-            rb: 0.012,
-            bone: HEAD,
-            paint: 'hair',
-            soft: 0.02,
-          }));
-        case 'brute':
-          // Mohutný chrbát a trapézy.
-          return [
-            {
-              a: [cx - 0.13, cy + 0.1, -0.16],
-              b: [cx - 0.13, cy + 0.1, 0.16],
-              ra: 0.17,
-              rb: 0.17,
-              bone: SPINE,
-              paint: 'shirt',
-              soft: 0.12,
-            },
-            // Ramená ako balvany, zhora je z neho široký blok s malou hlavou.
-            ...SIDES.map((side) =>
-              ball([cx - 0.05, cy + 0.12, side * 0.38], 0.135, SPINE, 'shirt', 0.1),
-            ),
-            ...SIDES.map((side, i) =>
-              ball([0.24, 1.12, side * 0.42], 0.085, ARM[i]!, 'cuff', 0.08),
-            ),
-            ball([0.3, 1.2, -0.16], 0.07, SPINE, 'gore', 0.02, true),
-          ];
-        case 'exploder':
-          return [
-            ball([0.15, 1.13, 0], 0.33, SPINE, 'skin', 0.12),
-            ...(
+  const shape = model(
+    {
+      ...look,
+      arms:
+        kind === 'runner'
+          ? [
               [
-                [0.4, 1.28, 0.12],
-                [0.45, 1.1, -0.12],
-                [0.36, 1.36, -0.1],
-                [0.42, 0.98, 0.1],
-                [0.2, 1.3, 0.27],
-                [0.16, 1.08, -0.31],
-                [-0.1, 1.24, 0.14],
-                [-0.14, 1.12, -0.12],
-                [0.02, 1.42, -0.16],
-                [0.1, 1.44, 0.15],
-              ] as V3[]
-            ).map((at, i) => ball(at, 0.05 + (i % 3) * 0.014, SPINE, 'pus', 0.03)),
-          ];
-        case 'spitter':
-          // Napuchnutý krk plný žlče.
-          return [
-            ball([hx - 0.02, hy - 0.17, 0], 0.095, SPINE, 'bile', 0.05),
-            ball([cx + 0.1, cy + 0.03, 0.05], 0.06, SPINE, 'bile', 0.03),
-            // Vaky na pleciach a tŕne chrbtice odlíšia pľuvača aj zhora.
-            ...SIDES.map((side) =>
-              ball([hx - 0.13, hy - 0.16, side * 0.13], 0.085, SPINE, 'bile', 0.03),
-            ),
-            ...[0, 1, 2, 3].map((i): Blob => ({
-              a: [cx - 0.1 - i * 0.02, cy + 0.1 - i * 0.09, 0],
-              b: [cx - 0.22 - i * 0.012, cy + 0.17 - i * 0.09, 0],
-              ra: 0.026,
-              rb: 0.008,
-              bone: SPINE,
-              paint: 'bone',
-              soft: 0.02,
-            })),
-          ];
-        case 'boss':
-          return [
-            {
-              a: [0.14, 1.1, -0.1],
-              b: [0.14, 1.1, 0.1],
-              ra: 0.25,
-              rb: 0.25,
-              bone: SPINE,
-              paint: 'apron',
-              soft: 0.1,
-            },
-            // Remene zástery cez holý chrbát a hrb s kosťami.
-            ball([cx - 0.12, cy + 0.12, 0], 0.17, SPINE, 'skin', 0.14),
-            ...SIDES.flatMap((side): Blob[] => [
-              {
-                a: [cx + 0.14, cy + 0.1, side * 0.12],
-                b: [cx - 0.1, cy + 0.2, side * 0.17],
-                ra: 0.03,
-                rb: 0.03,
-                bone: SPINE,
-                paint: 'strap',
-                soft: 0.02,
-              },
-              {
-                a: [cx - 0.1, cy + 0.2, side * 0.17],
-                b: [cx - 0.24, cy - 0.05, -side * 0.08],
-                ra: 0.03,
-                rb: 0.03,
-                bone: SPINE,
-                paint: 'strap',
-                soft: 0.02,
-              },
-              {
-                a: [cx - 0.08, cy + 0.12, side * 0.3],
-                b: [cx - 0.16, cy + 0.3, side * 0.42],
-                ra: 0.045,
-                rb: 0.01,
+                [0.4, 1.3, 0.27],
+                [0.66, 1.36, 0.2],
+              ],
+              REACH,
+            ]
+          : kind === 'exploder'
+            ? [ASIDE, ASIDE]
+            : [HANG, REACH],
+      painters: (kind === 'boss' ? [0] : [0, 1, 2]).map((dye) =>
+        rot(look, KINDS.indexOf(kind) + 1 + dye * 7, dye),
+      ),
+      rough: 0.022,
+      dead: true,
+      eyes: kind === 'spitter' ? 0x9cff58 : kind === 'boss' ? 0xff2010 : 0xff5a28,
+      extra: ([hx, hy], [cx, cy]) => {
+        switch (kind) {
+          case 'walker':
+            // Vytrhnutý bok.
+            return [
+              ball([0.15, 1.1, 0.12], 0.075, SPINE, 'gore', 0.02, true),
+              ...[1.13, 1.085].map((y): Blob => ({
+                a: [0.1, y, 0.05],
+                b: [0.13, y - 0.015, 0.16],
+                ra: 0.012,
+                rb: 0.011,
                 bone: SPINE,
                 paint: 'bone',
-                soft: 0.03,
+                soft: 0.008,
+              })),
+            ];
+          case 'runner':
+            // Dlhé zlepené vlasy.
+            return [-0.07, -0.025, 0.03, 0.07].map((z, i) => ({
+              a: [hx - 0.09, hy + 0.05, z] as V3,
+              b: [hx - 0.13 - i * 0.008, hy - 0.16 - (i % 2) * 0.05, z * 1.5] as V3,
+              ra: 0.035,
+              rb: 0.012,
+              bone: HEAD,
+              paint: 'hair',
+              soft: 0.02,
+            }));
+          case 'brute':
+            // Mohutný chrbát a trapézy.
+            return [
+              {
+                a: [cx - 0.13, cy + 0.1, -0.16],
+                b: [cx - 0.13, cy + 0.1, 0.16],
+                ra: 0.17,
+                rb: 0.17,
+                bone: SPINE,
+                paint: 'shirt',
+                soft: 0.12,
               },
-            ]),
-            {
-              a: [0.24, 1.32, -0.1],
-              b: [0.24, 1.32, 0.1],
-              ra: 0.07,
-              rb: 0.07,
-              bone: SPINE,
-              paint: 'apron',
-              soft: 0.06,
-            },
-            ...[-0.15, 0, 0.15].map((z): Blob => ({
-              a: [0.22, 0.95, z],
-              b: [0.2, 0.5, z * 1.25],
-              ra: 0.075,
-              rb: 0.05,
-              bone: HIPS,
-              paint: 'apron',
-              soft: 0.09,
-            })),
-          ];
-      }
+              // Ramená ako balvany, zhora je z neho široký blok s malou hlavou.
+              ...SIDES.map((side) =>
+                ball([cx - 0.05, cy + 0.12, side * 0.38], 0.135, SPINE, 'shirt', 0.1),
+              ),
+              ...SIDES.map((side, i) =>
+                ball([0.24, 1.12, side * 0.42], 0.085, ARM[i]!, 'cuff', 0.08),
+              ),
+              ball([0.3, 1.2, -0.16], 0.07, SPINE, 'gore', 0.02, true),
+            ];
+          case 'exploder':
+            return [
+              ball([0.15, 1.13, 0], 0.33, SPINE, 'skin', 0.12),
+              ...(
+                [
+                  [0.4, 1.28, 0.12],
+                  [0.45, 1.1, -0.12],
+                  [0.36, 1.36, -0.1],
+                  [0.42, 0.98, 0.1],
+                  [0.2, 1.3, 0.27],
+                  [0.16, 1.08, -0.31],
+                  [-0.1, 1.24, 0.14],
+                  [-0.14, 1.12, -0.12],
+                  [0.02, 1.42, -0.16],
+                  [0.1, 1.44, 0.15],
+                ] as V3[]
+              ).map((at, i) => ball(at, 0.05 + (i % 3) * 0.014, SPINE, 'pus', 0.03)),
+            ];
+          case 'spitter':
+            // Napuchnutý krk plný žlče.
+            return [
+              ball([hx - 0.02, hy - 0.17, 0], 0.095, SPINE, 'bile', 0.05),
+              ball([cx + 0.1, cy + 0.03, 0.05], 0.06, SPINE, 'bile', 0.03),
+              // Vaky na pleciach a tŕne chrbtice odlíšia pľuvača aj zhora.
+              ...SIDES.map((side) =>
+                ball([hx - 0.13, hy - 0.16, side * 0.13], 0.085, SPINE, 'bile', 0.03),
+              ),
+              ...[0, 1, 2, 3].map((i): Blob => ({
+                a: [cx - 0.1 - i * 0.02, cy + 0.1 - i * 0.09, 0],
+                b: [cx - 0.22 - i * 0.012, cy + 0.17 - i * 0.09, 0],
+                ra: 0.026,
+                rb: 0.008,
+                bone: SPINE,
+                paint: 'bone',
+                soft: 0.02,
+              })),
+            ];
+          case 'boss':
+            return [
+              {
+                a: [0.14, 1.1, -0.1],
+                b: [0.14, 1.1, 0.1],
+                ra: 0.25,
+                rb: 0.25,
+                bone: SPINE,
+                paint: 'apron',
+                soft: 0.1,
+              },
+              // Remene zástery cez holý chrbát a hrb s kosťami.
+              ball([cx - 0.12, cy + 0.12, 0], 0.17, SPINE, 'skin', 0.14),
+              ...SIDES.flatMap((side): Blob[] => [
+                {
+                  a: [cx + 0.14, cy + 0.1, side * 0.12],
+                  b: [cx - 0.1, cy + 0.2, side * 0.17],
+                  ra: 0.03,
+                  rb: 0.03,
+                  bone: SPINE,
+                  paint: 'strap',
+                  soft: 0.02,
+                },
+                {
+                  a: [cx - 0.1, cy + 0.2, side * 0.17],
+                  b: [cx - 0.24, cy - 0.05, -side * 0.08],
+                  ra: 0.03,
+                  rb: 0.03,
+                  bone: SPINE,
+                  paint: 'strap',
+                  soft: 0.02,
+                },
+                {
+                  a: [cx - 0.08, cy + 0.12, side * 0.3],
+                  b: [cx - 0.16, cy + 0.3, side * 0.42],
+                  ra: 0.045,
+                  rb: 0.01,
+                  bone: SPINE,
+                  paint: 'bone',
+                  soft: 0.03,
+                },
+              ]),
+              {
+                a: [0.24, 1.32, -0.1],
+                b: [0.24, 1.32, 0.1],
+                ra: 0.07,
+                rb: 0.07,
+                bone: SPINE,
+                paint: 'apron',
+                soft: 0.06,
+              },
+              ...[-0.15, 0, 0.15].map((z): Blob => ({
+                a: [0.22, 0.95, z],
+                b: [0.2, 0.5, z * 1.25],
+                ra: 0.075,
+                rb: 0.05,
+                bone: HIPS,
+                paint: 'apron',
+                soft: 0.09,
+              })),
+            ];
+        }
+      },
     },
-  });
-  shapes.set(kind, shape);
+    fine ? 1 : COARSE,
+  );
+  shapes.set(key, shape);
   return shape;
 }
 
 /** Postavy vymodeluje vopred, aby sa hra nezasekla, keď sa niektorá objaví prvýkrát. */
-export const prepare = (): void => KINDS.forEach(shapeOf);
+export const prepare = (): void => KINDS.forEach((kind) => shapeOf(kind, false));
 /** To isté po kúskoch, aby úvodná obrazovka reagovala. */
 export async function warmUp(): Promise<void> {
-  for (const kind of KINDS) {
-    shapeOf(kind);
-    await new Promise((done) => setTimeout(done, 16));
-  }
+  for (const fine of [true, false])
+    for (const kind of KINDS) {
+      shapeOf(kind, fine);
+      await new Promise((done) => setTimeout(done, 16));
+    }
 }
 
 function flesh(color = 0xffffff, emissive = 0): THREE.MeshLambertMaterial {
@@ -1080,6 +1089,66 @@ export class Figure {
     this.skin.material = material;
   }
 
+  /**
+   * Mŕtvola sa už nepohne: kožu zapečie do obyčajnej siete, aby sa jej kostra neprepočítavala
+   * každú snímku.
+   */
+  bake(): THREE.Mesh {
+    this.root.updateMatrixWorld(true);
+    const { skin } = this;
+    const from = skin.geometry;
+    const g = new THREE.BufferGeometry();
+    for (const name of ['color', 'tear']) g.setAttribute(name, from.getAttribute(name));
+    g.setIndex(from.index);
+    const [p, n] = [from.getAttribute('position'), from.getAttribute('normal')];
+    const [si, sw] = [from.getAttribute('skinIndex'), from.getAttribute('skinWeight')];
+    const [points, normals] = [new Float32Array(p.count * 3), new Float32Array(p.count * 3)];
+    const inverse = skin.matrixWorld.clone().invert();
+    const mats = this.bones.map((bone, i) =>
+      inverse.clone().multiply(bone.matrixWorld).multiply(skin.skeleton.boneInverses[i]!),
+    );
+    const [v, sum] = [new THREE.Vector3(), new THREE.Vector3()];
+    for (let i = 0; i < p.count; i++) {
+      sum.set(0, 0, 0);
+      for (let k = 0; k < 4; k++) {
+        const w = sw.getComponent(i, k);
+        if (w)
+          sum.addScaledVector(
+            v.fromBufferAttribute(p, i).applyMatrix4(mats[si.getComponent(i, k)]!),
+            w,
+          );
+      }
+      sum.toArray(points, i * 3);
+      sum.set(0, 0, 0);
+      for (let k = 0; k < 4; k++) {
+        const w = sw.getComponent(i, k);
+        if (w)
+          sum.addScaledVector(
+            v.fromBufferAttribute(n, i).transformDirection(mats[si.getComponent(i, k)]!),
+            w,
+          );
+      }
+      sum.normalize().toArray(normals, i * 3);
+    }
+    g.setAttribute('position', new THREE.BufferAttribute(points, 3));
+    g.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+    const mesh = new THREE.Mesh(g, skin.material);
+    mesh.castShadow = mesh.receiveShadow = true;
+    mesh.matrixAutoUpdate = false;
+    mesh.matrix.copy(skin.matrixWorld);
+    mesh.updateMatrixWorld(true);
+    // Sekáč a iné veci v rukách idú s ním.
+    this.bones[FORE[1]]!.children.forEach((one) => {
+      if (!(one instanceof THREE.Mesh)) return;
+      const held = new THREE.Mesh(one.geometry, one.material);
+      held.castShadow = held.receiveShadow = true;
+      held.matrixAutoUpdate = false;
+      held.matrix.copy(inverse).multiply(one.matrixWorld);
+      mesh.add(held);
+    });
+    return mesh;
+  }
+
   /** Geometrie sú spoločné, vlastná je len kostra. */
   dispose(): void {
     this.skin.skeleton.dispose();
@@ -1116,8 +1185,9 @@ const EDGE = [
 
 let cleaver: THREE.BufferGeometry | null = null;
 
-export function zombie(kind: ZombieKind, seed = 0): Figure {
-  const shape = shapeOf(kind);
+/** `fine` je jemná sieť pre pohľad zblízka. */
+export function zombie(kind: ZombieKind, seed = 0, fine = false): Figure {
+  const shape = shapeOf(kind, fine);
   const figure = new Figure(shape, kind, seed);
   if (kind === 'boss') {
     cleaver ??= new Kit()

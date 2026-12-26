@@ -27,6 +27,7 @@ import {
 } from './figures';
 import { ACID, BLOOD, Gore, POOL, SCORCH, SOOT, type Burst } from './gore';
 import { U } from './kit';
+import { Pace } from './pace';
 import { ringMap, arrowMap, traceMap } from './marks';
 
 const FOV = 28;
@@ -73,6 +74,12 @@ interface Fall {
 /** Či telo leží na tvári. Rovnaké pravidlo má mŕtvy aj ten, čo mŕtveho len hrá. */
 const facedown = (seed: number) => (seed * 0.37) % 1 < 0.4;
 
+/** Uvoľní zapečené telo; farby a index sú spoločné so živými, tie na karte ostanú. */
+function unbake({ geometry }: THREE.Mesh): void {
+  for (const name of ['color', 'tear']) geometry.deleteAttribute(name);
+  geometry.setIndex(null).dispose();
+}
+
 /** Vodorovná plôška s textúrou. */
 function decal(
   map: THREE.Texture,
@@ -92,6 +99,7 @@ export class Renderer3D implements View {
     antialias: true,
     powerPreference: 'high-performance',
   });
+  private readonly pace = new Pace(Math.min(1.5, window.devicePixelRatio || 1));
   private readonly scene = new THREE.Scene();
   private readonly camera = new THREE.PerspectiveCamera(FOV, 1, 1, 120);
   private readonly target = new THREE.Vector3();
@@ -109,7 +117,7 @@ export class Renderer3D implements View {
   private readonly pickups = new Map<number, THREE.Mesh>();
   private readonly hits = new Map<number, number>();
   private falls: Fall[] = [];
-  private corpses: Figure[] = [];
+  private corpses: THREE.Mesh[] = [];
   private readonly fires = new Fire();
   private readonly gore = new Gore();
   private flashes: {
@@ -154,7 +162,7 @@ export class Renderer3D implements View {
     const { map: city, player: p } = this.game;
     this.gl.shadowMap.enabled = true;
     this.gl.shadowMap.type = THREE.PCFShadowMap;
-    this.gl.setPixelRatio(Math.min(1.5, window.devicePixelRatio || 1));
+    this.gl.setPixelRatio(this.pace.ratio);
     this.scene.background = new THREE.Color(0x020308);
     // Mesačné svetlo: tvary mesta treba tušiť aj tam, kam nesvieti baterka.
     this.scene.add(new THREE.HemisphereLight(0x5a6c94, 0x0c0b12, 0.085));
@@ -243,7 +251,13 @@ export class Renderer3D implements View {
     this.cam.y = p.y;
     this.render(0);
     // Shadery sa preložia vopred, nech prvý výstrel netrhne.
+    const still = zombie('walker').bake();
+    still.material = MOODS.dead;
+    still.position.y = -50;
+    this.scene.add(still);
     await this.gl.compileAsync(this.scene, this.camera);
+    this.scene.remove(still);
+    unbake(still);
   }
 
   /** Hmla pri zemi: priesvitné chumáče, ktoré zachytia baterku a vlečú sa okolo hráča. */
@@ -579,6 +593,10 @@ export class Renderer3D implements View {
   // --- Snímka ---
 
   render(dt: number): void {
+    if (this.pace.measure(performance.now())) {
+      this.gl.setPixelRatio(this.pace.ratio);
+      this.fires.fit(this.host.clientHeight * this.pace.ratio, FOV);
+    }
     const { game } = this;
     this.syncPlayer(dt);
     this.syncZombies(dt);
@@ -660,7 +678,17 @@ export class Renderer3D implements View {
         if (z.state === 'lying') this.pool(figure, z.x * U, z.y * U, figure.heading);
         this.zombies.set(z.id, figure);
         figure.heading = -z.angle;
-        this.scene.add(figure.root);
+      }
+      // Kto je ďaleko za okrajom záberu, ten sa nehýbe ani nekreslí.
+      const seen =
+        Math.abs(z.x - this.cam.x) * U < 11.5 * this.camera.aspect + 4 &&
+        Math.abs(z.y - this.cam.y) * U < 19;
+      if (seen !== !!figure.root.parent)
+        if (seen) this.scene.add(figure.root);
+        else this.scene.remove(figure.root);
+      if (!seen) {
+        figure.root.position.set(z.x * U, 0, z.y * U);
+        continue;
       }
       this.pose(z, figure, dt);
       if (z.burn > 0 && Math.random() < dt * 45) {
@@ -836,11 +864,15 @@ export class Renderer3D implements View {
       root.position.z += fall.vz * dt;
       if (fall.age < fall.time + 0.25) return true;
       this.pool(fall.figure, root.position.x, root.position.z, root.rotation.y);
-      this.corpses.push(fall.figure);
+      const body = fall.figure.bake();
+      this.scene.remove(root);
+      fall.figure.dispose();
+      this.scene.add(body);
+      this.corpses.push(body);
       if (this.corpses.length > CORPSES) {
         const old = this.corpses.shift()!;
-        this.scene.remove(old.root);
-        old.dispose();
+        this.scene.remove(old);
+        unbake(old);
       }
       return false;
     });
@@ -882,6 +914,8 @@ export class Renderer3D implements View {
     const focus = p.focus > 0;
     const on = focus || (power > 0 && this.dropout <= 0);
     this.torch.intensity = !on || game.respawn > 0 ? 0 : focus ? 52 : 26 * (0.5 + 0.5 * power);
+    // Zhasnutá baterka tieň nepotrebuje.
+    this.torch.shadow.autoUpdate = this.torch.intensity > 0;
     this.torch.distance =
       (focus ? FOCUS_RANGE : FLASHLIGHT_RANGE * power) * game.flashlightScale * U * 1.15;
     // Kužeľ má mäkký okraj, preto je o niečo širší než ten, s ktorým ráta hra.

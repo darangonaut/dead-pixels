@@ -11,8 +11,9 @@
   `pace.ts` pri pomalých snímkach zníži rozlíšenie. Úvod, obchod, smrť aj výhru kreslí `stage.ts`,
   písmo a rozloženie 3D verzie je v `src/solid.css` pod `body.solid`; pixelová verzia ostáva bez zmeny.
   Chôdzu počíta `Figure.stride` zo skutočného posunu: nohy idú, kam ide postava, trup ostáva na mušku.
-- Obchod medzi úrovňami prekresľuje `ink.ts` ako komiks (scéna s `inked`). Tvár hrdinu je kresba v `portrait()`
-  premietnutá na hlavu, nie model. Hrdina je vlastná postava (kožená bunda, červená šatka, strnisko), nie kópia zo seriálu.
+- Obchod medzi úrovňami prekresľuje `ink.ts` ako komiks (scéna s `inked`). Hrdina je v ňom ilustrácia
+  (`src/assets/hero.webp`, s vestou `hero-vest.webp`), jediné obrázky v hre: postava z tvarov v kóde zblízka vyzerala zle.
+  Vygeneroval ich Codex (`codex exec`), je to vlastná postava, nie Rick ani Negan. Mimo obchodu ostáva hrdina z kódu.
   `?debug&shop` otvorí obchod rovno, bez hrania úrovne.
 - Zvuky z tmy (`Sound.night`) hrajú podľa smeru. Falošný mŕtvy (`lying`) musí mlčať, inak sa prezradí.
 - Hroby (`graves`): z rozhrabanej zeme sa pri hráčovi vyhrabú pomalé zombie (`digging`, `stiff`). Vopred vidno len

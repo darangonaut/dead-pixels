@@ -1502,10 +1502,9 @@ export function zombie(kind: ZombieKind, seed = 0, fine = false): Figure {
 const [SKIN, HAIR] = [0xa97c62, 0x2c1c12];
 
 /** Živý človek: bunda, vesta s vreckami, čisté farby bez hniloby. */
-const [VEST, PLATE] = [0x33362c, 0x454b3e];
 /** Kde sa končí bunda. */
 const HEM = 0.855;
-function alive(jacket: number, tee: number, pants: number, scarf = 0, armour = false): Painter {
+function alive(jacket: number, tee: number, pants: number, scarf = 0): Painter {
   const c = (hex: number) => new THREE.Color(hex);
   return (paint, p, h, n) => {
     // Obnosené, dole zaprášené.
@@ -1527,8 +1526,6 @@ function alive(jacket: number, tee: number, pants: number, scarf = 0, armour = f
         // Okraj vesty: výrez okolo krku a pliec, dole končí nad opaskom.
         // Rozopnutá bunda, pod ňou tričko.
         if (p[1] < 0.95) return layer(jacket, pants, HEM - p[1]);
-        if (armour)
-          return layer(jacket, VEST, Math.min(0.175 - Math.abs(p[2]), 1.42 - p[1], p[1] - 1.0));
         return layer(
           jacket,
           tee,
@@ -1536,10 +1533,6 @@ function alive(jacket: number, tee: number, pants: number, scarf = 0, armour = f
         );
       case 'lapel':
         return solid(shade(jacket, 0.72));
-      case 'vest':
-        return solid(VEST);
-      case 'hood':
-        return solid(shade(jacket, 0.85));
       case 'scarf': {
         // Tmavší pásik po okraji a drobný vzor.
         const one = solid(scarf);
@@ -1620,14 +1613,14 @@ const human = (
 const shapesAlive = new Map<string, Shape>();
 
 /** Hrdina: kožená bunda, červená šatka, batoh, baterka na pleci a zbraň, ktorú práve drží. */
-export function hero(weapons: readonly WeaponId[], armour = false, fine = false) {
+export function hero(weapons: readonly WeaponId[], fine = false) {
   // Úvod, úkryt aj smrť ukazujú tú istú postavu; modelovať ju stačí raz.
-  const key = `${armour}${fine}`;
+  const key = `${fine}`;
   const shape =
     shapesAlive.get(key) ??
     model(
       human(
-        alive(0x4e3020, 0x9a958a, 0x2c3440, 0x741a14, armour),
+        alive(0x4e3020, 0x9a958a, 0x2c3440, 0x741a14),
         [
           [
             [0.29, 1.11, 0.18],
@@ -1639,16 +1632,6 @@ export function hero(weapons: readonly WeaponId[], armour = false, fine = false)
           ],
         ],
         (_head, [cx, cy]) => [
-          // Kúpená vesta vystupuje z bundy, preto má skutočnú hranu.
-          ...(armour ? [1.13, 1.22, 1.3] : []).map((y, i): Blob => ({
-            a: [cx - 0.005, y, -0.092 + i * 0.006],
-            b: [cx - 0.005, y, 0.092 - i * 0.006],
-            ra: 0.137,
-            rb: 0.137,
-            bone: SPINE,
-            paint: 'vest',
-            soft: 0.02,
-          })),
           // Červená šatka okolo krku, uzol a dva cípy.
           ...Array.from({ length: 8 }, (_, i): Blob => {
             const spot = (n: number): V3 => {
@@ -1701,22 +1684,8 @@ export function hero(weapons: readonly WeaponId[], armour = false, fine = false)
             return [
               flap([cx - 0.1, cy + 0.2, 0], [cx - 0.03, cy + 0.2, 0.1], 0.03, 0.03),
               flap([cx - 0.03, cy + 0.2, 0.1], [cx + 0.07, cy + 0.145, 0.1], 0.03, 0.026),
-              ...(armour
-                ? []
-                : [
-                    flap(
-                      [cx + 0.075, cy + 0.135, 0.095],
-                      [cx + 0.125, cy + 0.03, 0.1],
-                      0.026,
-                      0.026,
-                    ),
-                    flap(
-                      [cx + 0.125, cy + 0.03, 0.1],
-                      [cx + 0.118, cy - 0.07, 0.068],
-                      0.024,
-                      0.012,
-                    ),
-                  ]),
+              flap([cx + 0.075, cy + 0.135, 0.095], [cx + 0.125, cy + 0.03, 0.1], 0.026, 0.026),
+              flap([cx + 0.125, cy + 0.03, 0.1], [cx + 0.118, cy - 0.07, 0.068], 0.024, 0.012),
             ];
           }),
           // Batoh: telo, priehradka vzadu, zrolovaná deka na vrchu a popruhy cez plecia.
@@ -1792,38 +1761,6 @@ export function hero(weapons: readonly WeaponId[], armour = false, fine = false)
     mesh.position.copy(shape.joints[bone]!).negate();
     figure.bones[bone]!.add(mesh);
   };
-  // Vrecká na zásobníky, pracky a opasok sú vlastné kúsky, aby mali hrany.
-  const gear = new Kit(true);
-  if (armour) {
-    // Kúpené pancierovanie: plát na hrudi, chrániče pliec a kolien.
-    gear.soft(PLATE, 0.05, 0.185, 0.235, 0.17, 1.165, 0, 0.022);
-    gear.soft(shade(PLATE, 0.75), 0.05, 0.03, 0.2, 0.175, 1.262, 0, 0.012);
-    SIDES.forEach((side, i) => {
-      const cup = new THREE.SphereGeometry(1, 24, 10, 0, Math.PI * 2, 0, 1.45);
-      wear(
-        ARM[i]!,
-        new Kit(true).add(cup.scale(0.092, 0.092, 0.1), PLATE, -0.002, 1.408, side * 0.236, [
-          side * 0.7,
-          0,
-          0,
-        ]),
-      );
-      const knee = new THREE.SphereGeometry(1, 20, 12).scale(0.04, 0.088, 0.064);
-      wear(SHIN[i]!, new Kit(true).add(knee, PLATE, 0.074, 0.5, side * 0.13));
-    });
-    for (const z of [-0.09, 0, 0.09])
-      gear
-        .soft(0x46402f, 0.05, 0.1, 0.072, 0.178, 1.055, z, 0.012)
-        .soft(0x38331f, 0.056, 0.034, 0.078, 0.18, 1.13, z, 0.01)
-        .soft(0x0f0f10, 0.006, 0.014, 0.016, 0.21, 1.134, z, 0.003);
-    gear
-      .soft(0x17181a, 0.012, 0.016, 0.21, 0.182, 1.205, 0, 0.005)
-      .soft(0x17181a, 0.012, 0.016, 0.19, 0.182, 1.25, 0, 0.005)
-      // Vysielačka na hrudi.
-      .soft(0x1b1d20, 0.032, 0.085, 0.045, 0.202, 1.23, -0.072, 0.008)
-      .tube(0x0f1011, 0.0045, 0.1, 0.202, 1.31, -0.084, 6);
-    wear(SPINE, gear);
-  }
   SIDES.forEach((side, i) => {
     const z = side * 0.115;
     // Na pravom stehne puzdro na popruhoch.

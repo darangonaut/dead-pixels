@@ -5,7 +5,10 @@
 - Vetva `lowpoly`: skúšobné 3D zobrazenie v `src/render3d/` (Three.js) popri pixelovom. Obe spĺňajú `View`
   z `src/render/view.ts`, prepína sa v menu, v pauze alebo klávesom T. Modely sú len z tvarov v kóde: mesto skladá
   `kit.ts`, postavy modeluje `body.ts` z kapsúl (`Blob`) a ohýba ich kostra vo `figures.ts`.
-  Zbrane, predmety a ikony obchodu sú v `gear.ts`, oheň a dym vo `fire.ts`. Úvod a obchod kreslí `stage.ts`,
+  Mesto: `city.ts` prejde políčka, domy stavia `buildings.ts` (steny `shell.ts`), zem `ground.ts`, povrchy kreslí shader
+  v `surface.ts`, veci na políčkach sú v `props.ts`, `crates.ts` a `car.ts`. Vzhľad závisí len od `cellNoise`.
+  Zbrane, predmety a ikony obchodu sú v `gear.ts`, oheň a dym vo `fire.ts`, krv v `gore.ts`, stopy a značky v `marks.ts`.
+  `pace.ts` pri pomalých snímkach zníži rozlíšenie. Úvod, obchod, smrť aj výhru kreslí `stage.ts`,
   písmo a rozloženie 3D verzie je v `src/solid.css` pod `body.solid`; pixelová verzia ostáva bez zmeny.
   Chôdzu počíta `Figure.stride` zo skutočného posunu: nohy idú, kam ide postava, trup ostáva na mušku.
 - Zvuky z tmy (`Sound.night`) hrajú podľa smeru. Falošný mŕtvy (`lying`) musí mlčať, inak sa prezradí.

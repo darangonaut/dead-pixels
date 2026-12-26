@@ -657,12 +657,22 @@ function roof(c: Cell): void {
     // Vzduchotechnika s ventilátorom.
     shell.box(0x55575a, Skin.Metal, 1.2, 0.1, 1, X, h, Z);
     shell.box(steel, Skin.Metal, 1.1, 0.62, 0.92, X, h + 0.1, Z);
-    shell.tube(0x5a5e60, Skin.Metal, 0.36, 0.1, X, h + 0.72, Z, 14);
-    shell.tube(0x101214, Skin.Plain, 0.31, 0.012, X, h + 0.82, Z, 14);
+    shell.tube(0x5a5e60, Skin.Metal, 0.36, 0.1, X, h + 0.72, Z, 11);
+    shell.tube(0x101214, Skin.Plain, 0.31, 0.012, X, h + 0.82, Z, 11);
     for (const k of [0, 1])
       shell.box(0x6e7274, Skin.Metal, 0.58, 0.015, 0.11, X, h + 0.834, Z, n(206) * 3 + k * 1.57);
+    const front: Side = { x: X, z: Z + 0.47, i: 0, j: 1 };
     for (let k = 0; k < 4; k++)
-      shell.box(0x3a3c3e, Skin.Plain, 0.9, 0.035, 0.02, X, h + 0.22 + k * 0.11, Z + 0.465);
+      shell.pane(
+        front,
+        0x3a3c3e,
+        Skin.Plain,
+        -0.45,
+        0.45,
+        h + 0.22 + k * 0.11,
+        h + 0.255 + k * 0.11,
+        0,
+      );
   } else if (r < 0.13) {
     // Odvetranie s hlavicou.
     for (const k of [-0.35, 0.3]) {
@@ -734,9 +744,9 @@ function roof(c: Cell): void {
           [X + i, h + 0.95, Z + j],
           5,
         );
-    shell.tube(0x80624c, Skin.Wood, 0.8, 1.25, X, h + 0.9, Z, 16, 0.77);
-    for (const y of [1.15, 1.75]) shell.tube(0x3c3a38, Skin.Metal, 0.815, 0.05, X, h + y, Z, 16);
-    shell.tube(0x5c5048, Skin.Metal, 0.92, 0.5, X, h + 2.15, Z, 16, 0.03);
+    shell.tube(0x80624c, Skin.Wood, 0.8, 1.25, X, h + 0.9, Z, 12, 0.77);
+    for (const y of [1.15, 1.75]) shell.tube(0x3c3a38, Skin.Metal, 0.815, 0.05, X, h + y, Z, 12);
+    shell.tube(0x5c5048, Skin.Metal, 0.92, 0.5, X, h + 2.15, Z, 12, 0.03);
   } else if (r < 0.31 && district !== 'metro' && (district !== 'base' || r < 0.293)) {
     // Anténa s kotvami, na základni parabola.
     if (district === 'base') {

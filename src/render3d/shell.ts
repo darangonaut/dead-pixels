@@ -16,6 +16,9 @@ export const enum Skin {
   Blood,
 }
 
+/** Číslo povrchu v 16-bitovej štvrtej zložke farby. */
+export const SKIN_STEP = 4096;
+
 export type Vec = readonly [number, number, number];
 
 /** Strana políčka: stred hrany v rovine zeme a normála von. */
@@ -25,6 +28,10 @@ export interface Side {
   i: number;
   j: number;
 }
+
+/** Najpriaznivejší uhol, pod akým môže kamera na okraji obrazu plochu ešte zazrieť. */
+const hidden = ([x, y, z]: Vec): boolean =>
+  0.35 * Math.abs(x) + (y > 0 ? 1 : 0.6) * y + (z > 0 ? 0.75 : 0.22) * z <= 0;
 
 const tones = new Map<number, THREE.Color>();
 const tone = (color: number): THREE.Color => {
@@ -65,6 +72,8 @@ export class Shell {
       const l = Math.hypot(...n) || 1;
       flat = [n[0] / l, n[1] / l, n[2] / l];
     }
+    // Kamera hľadí stále zhora na sever: plochy otočené od nej by sa počítali zbytočne.
+    if ((normals ?? [flat]).every(hidden)) return this;
     const first = this.skin.length;
     const paint = tone(color);
     points.forEach((p, i) => this.vertex(p, normals?.[i] ?? flat, paint, skin));
@@ -230,9 +239,18 @@ export class Shell {
   build(): THREE.BufferGeometry {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(this.position, 3));
-    g.setAttribute('normal', new THREE.Float32BufferAttribute(this.normal, 3));
-    g.setAttribute('color', new THREE.Float32BufferAttribute(this.color, 3));
-    g.setAttribute('skin', new THREE.Float32BufferAttribute(this.skin, 1));
+    // Úsporné typy skoro o polovicu zmenšia, čo karta číta; štvrtá zložka farby nesie povrch.
+    const normal = new Int8Array(this.skin.length * 4);
+    const color = new Uint16Array(this.skin.length * 4);
+    this.skin.forEach((skin, i) => {
+      for (let k = 0; k < 3; k++) {
+        normal[i * 4 + k] = Math.round(this.normal[i * 3 + k]! * 127);
+        color[i * 4 + k] = Math.round(Math.min(1, this.color[i * 3 + k]!) * 65535);
+      }
+      color[i * 4 + 3] = skin * SKIN_STEP;
+    });
+    g.setAttribute('normal', new THREE.BufferAttribute(normal, 4, true));
+    g.setAttribute('color', new THREE.BufferAttribute(color, 4, true));
     g.setIndex(this.index);
     return g;
   }

@@ -45,7 +45,8 @@ export function drawLogo(text = 'DEAD PIXELS'): HTMLCanvasElement {
 /** Logo pre 3D verziu: nápis natretý krvou, odretý a so stekajúcimi kvapkami. */
 export async function drawBloodLogo(text = 'DEAD PIXELS'): Promise<HTMLCanvasElement> {
   const font = '800 250px "Barlow Condensed"';
-  await document.fonts.load(font, text);
+  // Bez písma sa nápis nakreslí náhradným, úvod kvôli nemu nesmie ostať prázdny.
+  await document.fonts.load(font, text).catch(() => undefined);
   const canvas = document.createElement('canvas');
   const ctx = canvas.getContext('2d')!;
   ctx.font = font;

@@ -3,6 +3,8 @@ export type Language = 'sk' | 'en';
 const sk = {
   tagline: 'Mesto padlo. Zostala ti baterka.',
   play: 'Hrať',
+  playSure: 'Naozaj od začiatku?',
+  loading: 'Načítavam…',
   again: 'Znova',
   best: 'Najlepšie skóre',
   controlsDesktop:
@@ -123,6 +125,8 @@ type Key = keyof typeof sk;
 const en: Record<Key, string> = {
   tagline: 'The city has fallen. You still have a flashlight.',
   play: 'Play',
+  playSure: 'Really start over?',
+  loading: 'Loading…',
   again: 'Again',
   best: 'Best score',
   controlsDesktop:

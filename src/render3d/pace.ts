@@ -14,6 +14,12 @@ export class Pace {
   /** Ako dlho musí byť pokoj pred zvýšením. Po neúspešnom pokuse sa zdvojnásobí. */
   private patience = 6;
   private sinceUp = Infinity;
+  /** Začiatok série znižovania: rozlíšenie, priemer snímky a počet krokov. */
+  private from = 0;
+  private fromMean = 0;
+  private steps = 0;
+  /** Ako dlho sa rozlíšenie nemá znižovať, lebo to nepomohlo (s). */
+  private hold = 0;
 
   constructor(private readonly most: number) {
     this.ratio = most;
@@ -34,7 +40,16 @@ export class Pace {
     this.sinceUp += s;
     this.slow = this.mean > SLOW ? this.slow + s : 0;
     this.calm = this.mean < FAST ? this.calm + s : 0;
-    if (this.slow > 1 && this.ratio > LEAST) {
+    this.hold = Math.max(0, this.hold - s);
+    if (this.calm > 1) this.steps = 0;
+    if (this.slow > 1 && this.steps >= 2 && this.mean < 40 && this.mean > this.fromMean * 0.92) {
+      // Menej bodov nepomohlo: snímky obmedzuje prehliadač (šetrenie batérie), nie karta.
+      this.hold = 60;
+      this.steps = 0;
+      return this.set(this.from);
+    }
+    if (this.slow > 1 && this.ratio > LEAST && !this.hold) {
+      if (this.steps++ === 0) [this.from, this.fromMean] = [this.ratio, this.mean];
       if (this.sinceUp < 8) this.patience = Math.min(120, this.patience * 2);
       return this.set(this.ratio * STEP);
     }

@@ -9,6 +9,8 @@ export interface SaveData {
   level: number;
   carry: Carry;
   savedAt: string;
+  /** Uložené v obchode pred touto úrovňou: pokračuje sa nákupom. */
+  shop?: boolean;
 }
 
 /** Rozumné hranice uložených hodnôt — čo je mimo, sa oreže (ručne upravené / poškodené dáta). */
@@ -94,5 +96,6 @@ export function parseSave(text: string | null): SaveData | null {
     level: clampInt(raw.level, 1, SAVE_LIMITS.level, 1),
     carry,
     savedAt: typeof raw.savedAt === 'string' ? raw.savedAt : '',
+    ...(raw.shop === true && { shop: true }),
   };
 }

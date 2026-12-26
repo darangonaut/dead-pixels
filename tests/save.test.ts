@@ -115,6 +115,12 @@ describe('načítanie uloženia (validácia)', () => {
     expect(parseSave(JSON.stringify({ version: 1, seed: 1, level: 1, carry: [] }))).toBeNull();
   });
 
+  it('uloženie z obchodu sa pozná, staré uloženie ho nemá', () => {
+    expect(save({ shop: true })!.shop).toBe(true);
+    expect(save()!.shop).toBeUndefined();
+    expect(save({ shop: 'áno' })!.shop).toBeUndefined();
+  });
+
   it('z opraveného uloženia sa dá hrať a strieľať', () => {
     const s = save({ level: 999 }, { weapon: 'laser', ammo: { smg: 'x' } })!;
     const game = new Game(s.seed, s.level, s.carry);

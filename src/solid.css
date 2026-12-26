@@ -442,7 +442,7 @@ body.solid {
 }
 
 /* Úzke okno: hrdina zmizne za ponukou, čísla ostanú. */
-@media (max-width: 860px) {
+@media (max-width: 860px) and (orientation: portrait) {
   .solid .outfit {
     flex-direction: column;
     gap: 12px;
@@ -476,13 +476,13 @@ body.solid {
 }
 
 .solid :is(#over, #victory, #daily, #paused) > .stage {
-  position: absolute;
+  position: fixed;
   inset: 0;
   z-index: 0;
 }
 
 .solid :is(#over, #victory, #daily, #paused)::before {
-  position: absolute;
+  position: fixed;
   inset: 0;
   z-index: 1;
   pointer-events: none;
@@ -529,10 +529,15 @@ body.solid {
   margin-top: 20px;
 }
 
+.solid .over-menu {
+  padding: 9px 20px;
+  font-size: 19px;
+}
+
 .solid #victory {
   gap: 12px;
   align-items: flex-start;
-  justify-content: flex-end;
+  justify-content: safe flex-end;
   padding: 0 7vw 9vh;
   text-align: left;
   background: #0b0a10;
@@ -645,4 +650,101 @@ body.solid {
 /* Texty denného mesta ostanú v tmavej časti kresby. */
 .solid #daily p {
   max-width: 44vw;
+}
+
+/* Telefón na šírku a veľmi nízke okno. */
+@media (max-height: 480px) {
+  .solid #start,
+  .solid #daily {
+    gap: 6px;
+    padding-top: 12px;
+    padding-bottom: 12px;
+  }
+
+  .solid #start > .controls {
+    position: relative;
+    right: auto;
+    bottom: auto;
+    left: auto;
+    margin: 0;
+    font-size: 13px;
+  }
+
+  .solid .best {
+    margin: 0;
+    font-size: 14px;
+  }
+
+  .solid #banner {
+    top: 27%;
+    font-size: 36px;
+  }
+
+  .solid #toast {
+    right: 150px;
+    left: 150px;
+    font-size: 19px;
+  }
+
+  .solid #done {
+    padding: 10px 4vw;
+  }
+
+  .solid .done-title {
+    font-size: 26px;
+  }
+
+  .solid .done-summary {
+    margin: 0;
+    font-size: 15px;
+  }
+
+  .solid .hero-stats {
+    width: 150px;
+    font-size: 13px;
+  }
+
+  .solid .done-cash {
+    margin: 0 0 4px;
+    font-size: 17px;
+  }
+
+  .solid #done .outfit {
+    margin-top: -34px;
+  }
+
+  .solid #done .next {
+    padding: 6px 18px;
+    margin-top: 6px;
+    font-size: 19px;
+  }
+}
+
+/* Telefón na výšku: údaje hore sa delia o úzky riadok. */
+@media (max-width: 500px) {
+  .solid .hp,
+  .solid .bat {
+    width: 110px;
+  }
+
+  .solid .wave-label {
+    font-size: 18px;
+  }
+
+  .solid .weapon,
+  .solid .cash {
+    font-size: 17px;
+  }
+
+  .solid .stats {
+    font-size: 14px;
+  }
+
+  .solid #banner {
+    font-size: 32px;
+  }
+
+  .solid .dead {
+    font-size: 62px;
+  }
 }

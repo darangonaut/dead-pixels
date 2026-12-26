@@ -92,6 +92,17 @@ const readBest = (): number => {
   }
 };
 
+/** Zapíše skóre, ak je najlepšie. */
+function recordBest(score: number): boolean {
+  if (score <= readBest()) return false;
+  try {
+    localStorage.setItem(BEST_KEY, String(score));
+  } catch {
+    // úložisko nedostupné
+  }
+  return true;
+}
+
 // --- Denné mesto: jeden pokus denne, história výsledkov ---
 const DAILY_KEY = 'deadpixels.daily';
 const dailyScreen = $('#daily');
@@ -144,16 +155,34 @@ try {
   // úložisko nedostupné
 }
 async function createView(next: Game): Promise<View> {
-  const view = solid
-    ? new (await import('./render3d/renderer3d')).Renderer3D(next)
-    : new Renderer(next);
+  if (solid)
+    try {
+      const view = new (await import('./render3d/renderer3d')).Renderer3D(next);
+      await view.init(host);
+      return view;
+    } catch (error) {
+      // Bez WebGL sa dá hrať aspoň v pixeloch. Voľba hráča ostáva uložená, nabudúce sa 3D skúsi znova.
+      console.warn('3D sa nepodarilo spustiť, hra pokračuje v pixeloch.', error);
+      solid = false;
+      host.innerHTML = '';
+      renderTexts();
+    }
+  const view = new Renderer(next);
   await view.init(host);
   return view;
 }
-let switching = false;
+/** Hra sa práve načítava alebo mení vzhľad; druhé kliknutie by vytvorilo druhé plátno. */
+let busy = false;
 async function toggleStyle(): Promise<void> {
-  if (switching) return;
-  switching = true;
+  if (busy) return;
+  busy = true;
+  try {
+    await switchStyle();
+  } finally {
+    busy = false;
+  }
+}
+async function switchStyle(): Promise<void> {
   solid = !solid;
   try {
     localStorage.setItem(STYLE_KEY, solid ? '3d' : 'pixel');
@@ -188,7 +217,6 @@ async function toggleStyle(): Promise<void> {
     else view.destroy();
     exposeDebug();
   }
-  switching = false;
 }
 /** Ladenie a automatické testy: `?debug` sprístupní hru v konzole. */
 function exposeDebug(): void {
@@ -261,12 +289,17 @@ async function showTitle(): Promise<void> {
   start.style.setProperty('--logo', `url(${bloodLogo})`);
   const view = await loadStage();
   if (solid && !start.hidden) view?.title(start);
+  // Hra sa stiahne vopred, aby sa po kliknutí na Hrať začalo hneď.
+  void import('./render3d/renderer3d').catch(() => undefined);
 }
 
+/** Hrať s uloženým postupom ho zmaže, preto sa tlačidlo najprv opýta. */
+let sureSince = 0;
 function renderTexts(): void {
   document.body.classList.toggle('solid', solid);
   $('.tagline').textContent = t('tagline');
   $('.play').textContent = t('play');
+  sureSince = 0;
   $('.again').textContent = t('again');
   $('.dead').textContent = t('dead');
   $('.next').textContent = t('nextLevel');
@@ -279,6 +312,7 @@ function renderTexts(): void {
   $('.victory-story').textContent = t('victoryStory');
   $('.endless').textContent = t('endlessButton');
   $('.victory-menu').textContent = t('toMenu');
+  $('.over-menu').textContent = t('toMenu');
   $('.boss-name').textContent = t('bossName');
   $('.resume').textContent = t('resume');
   $('.sound-toggle').textContent = sound.muted ? t('soundOff') : t('soundOn');
@@ -286,8 +320,8 @@ function renderTexts(): void {
   document
     .querySelectorAll('.style-toggle')
     .forEach((b) => (b.textContent = t(solid ? 'styleSolid' : 'stylePixel')));
-  $('.paused-hint').textContent = t('pausedHint');
   const touch = window.matchMedia('(pointer: coarse)').matches;
+  $('.paused-hint').textContent = touch ? '' : t('pausedHint');
   $('.controls').textContent = touch ? t('controlsTouch') : t('controlsDesktop');
   const best = readBest();
   $('.best').textContent = best > 0 ? `${t('best')}: ${best}` : '';
@@ -328,7 +362,19 @@ let alarmHinted = false;
 
 let seed = 0;
 
-async function newGame(
+async function newGame(...run: Parameters<typeof startGame>): Promise<void> {
+  if (busy) return;
+  busy = true;
+  const slow = setTimeout(() => showToast(t('loading'), 60), 250);
+  try {
+    await startGame(...run);
+  } finally {
+    clearTimeout(slow);
+    if (toast.textContent === t('loading')) toast.classList.remove('show');
+    busy = false;
+  }
+}
+async function startGame(
   level = 1,
   carry?: Carry,
   resumeSeed?: number,
@@ -336,15 +382,8 @@ async function newGame(
 ): Promise<void> {
   sound.start();
   alarmHinted = false;
-  daily = dailyRun;
   if (resumeSeed !== undefined) seed = resumeSeed;
   else if (level === 1 || !seed) seed = Math.floor(Math.random() * 1e9);
-  // Postup sa uloží na začiatku každej úrovne (od druhej); denné mesto uloženie nemení.
-  if (dailyRun) {
-    // nič — kampaň zostáva uložená
-  } else if (carry)
-    writeSave({ version: 1, seed, level, carry, savedAt: new Date().toISOString() });
-  else clearSave();
   renderer?.destroy();
   renderer = null;
   game = null;
@@ -352,6 +391,12 @@ async function newGame(
   // Slučka začne kresliť až po inicializácii renderera.
   const next = new Game(seed, level, carry, dailyRun?.mod ?? null);
   const view = await createView(next);
+  // Až keď hra naozaj beží. Postup sa uloží na začiatku každej úrovne (od druhej); denné mesto
+  // kampaň nemení a jeho pokus sa započíta hneď (znovunačítanie stránky nedá druhú šancu).
+  daily = dailyRun;
+  if (dailyRun) writeDaily({ key: dailyRun.key, score: 0, kills: 0, time: 0, done: false });
+  else if (carry) writeSave({ version: 1, seed, level, carry, savedAt: new Date().toISOString() });
+  else clearSave();
   game = next;
   renderer = view;
   exposeDebug();
@@ -387,11 +432,31 @@ async function newGame(
 const debugLevel = new URLSearchParams(location.search).has('debug')
   ? Number(new URLSearchParams(location.search).get('level')) || 1
   : 1;
-$('.play').addEventListener('click', () => void newGame(debugLevel));
+$('.play').addEventListener('click', () => {
+  if (readSave() && !sureSince) {
+    sureSince = performance.now();
+    $('.play').textContent = t('playSure');
+    return;
+  }
+  // Druhá polovica dvojkliku nie je odpoveď.
+  if (sureSince && performance.now() - sureSince < 500) return;
+  void newGame(debugLevel);
+});
 $('.again').addEventListener('click', () => void newGame());
 $('.continue').addEventListener('click', () => {
   const save = readSave();
-  if (save) void newGame(save.level, save.carry, save.seed);
+  if (!save) return;
+  if (!save.shop) return void newGame(save.level, save.carry, save.seed);
+  // Uložené v obchode: pokračuje sa nákupom.
+  seed = save.seed;
+  start.hidden = true;
+  title.stop();
+  $('.done-title').textContent = t('levelDone', { n: save.level - 1 });
+  $('.done-summary').textContent = t('levelSummary', {
+    kills: save.carry.kills,
+    score: save.carry.score,
+  });
+  openShop(save.carry, save.level);
 });
 
 // --- Denné mesto: obrazovka ---
@@ -457,8 +522,6 @@ $('.daily-start').addEventListener('click', () => {
   const key = todayKey();
   if (readDaily().some((r) => r.key === key)) return showDaily();
   const setup = dailySetup(key);
-  // Pokus sa započíta hneď (znovunačítanie stránky nedá druhú šancu).
-  writeDaily({ key, score: 0, kills: 0, time: 0, done: false });
   void newGame(setup.level, setup.carry, setup.seed, setup);
 });
 $('.daily-share').addEventListener('click', () => {
@@ -478,7 +541,7 @@ $('.daily-share').addEventListener('click', () => {
 $('.daily-menu').addEventListener('click', () => {
   dailyScreen.hidden = true;
   start.hidden = false;
-  if (solid) void showTitle();
+  void showTitle();
   renderTexts();
 });
 
@@ -493,6 +556,13 @@ function finishDaily(g: Game, done: boolean): void {
 // --- Obchod medzi úrovňami ---
 let shopCarry: Carry | null = null;
 let shopLevel = 1;
+/** Obchod z ladenia sa neukladá, prepísal by skutočný postup. */
+let shopSaved = false;
+function saveShop(): void {
+  if (!shopSaved || !shopCarry) return;
+  const savedAt = new Date().toISOString();
+  writeSave({ version: 1, seed, level: shopLevel, carry: shopCarry, savedAt, shop: true });
+}
 
 const UPGRADE_TEXT = {
   damage: ['shopDamageName', 'shopDamageDesc'],
@@ -584,9 +654,11 @@ function renderOutfit(preview: ShopItemId | null): void {
   }
 }
 
-function openShop(carry: Carry, level: number): void {
+function openShop(carry: Carry, level: number, saved = true): void {
   shopCarry = carry;
   shopLevel = level;
+  shopSaved = saved;
+  saveShop();
   banner.classList.remove('show');
   toast.classList.remove('show');
   done.hidden = false;
@@ -643,6 +715,7 @@ function renderShop(): void {
       const next = buy(carry, shopLevel, item.id);
       if (!next) return;
       shopCarry = next;
+      saveShop();
       sound.play([{ type: 'pickup', kind: 'cash' }], { x: 0, y: 0 });
       renderShop();
     });
@@ -673,7 +746,11 @@ function toggleSound(): void {
   mute.classList.toggle('off', sound.muted);
   $('.sound-toggle').textContent = sound.muted ? t('soundOff') : t('soundOn');
 }
-mute.addEventListener('click', toggleSound);
+mute.addEventListener('click', () => {
+  toggleSound();
+  // Zamerané tlačidlo by počas hry prehltlo klávesy.
+  mute.blur();
+});
 
 // --- Pauza ---
 
@@ -703,7 +780,10 @@ function setPaused(next: boolean): void {
   }
 }
 
-$('.pause-btn').addEventListener('click', () => setPaused(true));
+$<HTMLButtonElement>('.pause-btn').addEventListener('click', (e) => {
+  (e.currentTarget as HTMLElement).blur();
+  setPaused(true);
+});
 $('.resume').addEventListener('click', () => setPaused(false));
 $('.sound-toggle').addEventListener('click', toggleSound);
 document
@@ -712,12 +792,14 @@ document
 $('.endless').addEventListener('click', () => {
   if (game) void newGame(game.level + 1, shopCarry ?? game.carry());
 });
-$('.victory-menu').addEventListener('click', () => $<HTMLButtonElement>('.to-menu').click());
+for (const button of ['.victory-menu', '.over-menu'])
+  $(button).addEventListener('click', () => $<HTMLButtonElement>('.to-menu').click());
 $('.to-menu').addEventListener('click', () => {
   // Odchod z denného mesta ho ukončí s doterajším skóre.
   if (game && daily) finishDaily(game, false);
   sound.music(false);
   victory.hidden = true;
+  over.hidden = true;
   bossBar.hidden = true;
   setPaused(false);
   renderer?.destroy();
@@ -753,7 +835,8 @@ window.addEventListener('keydown', (e) => {
     if (key === 'm') toggleSound();
     return;
   }
-  if (e.key === 'Enter' && !start.hidden) void newGame();
+  // Na úvode stlačí hlavné tlačidlo: Pokračovať, ak je čo.
+  if (e.key === 'Enter' && !start.hidden) $(readSave() ? '.continue' : '.play').click();
   else if (e.key === 'Enter' && !over.hidden) void newGame();
   else if (e.key === 'Enter' && !done.hidden) $('.next').click();
   if (key === 'm') toggleSound();
@@ -858,6 +941,7 @@ function react(events: GameEvent[], g: Game): void {
     }
     if (e.type === 'levelComplete' && e.final) {
       clearSave();
+      recordBest(g.score);
       setTimeout(() => {
         $('.victory-stats').textContent = t('victoryStats', { kills: g.kills, score: g.score });
         victory.hidden = false;
@@ -896,13 +980,7 @@ function react(events: GameEvent[], g: Game): void {
     if (e.type === 'gameover') {
       clearSave();
       const best = readBest();
-      const record = g.score > best;
-      if (record)
-        try {
-          localStorage.setItem(BEST_KEY, String(g.score));
-        } catch {
-          // úložisko nedostupné
-        }
+      const record = recordBest(g.score);
       setTimeout(() => {
         $('.summary').textContent = t('summary', {
           level: g.level,
@@ -979,7 +1057,7 @@ if (asked.has('debug') && asked.has('shop')) {
   $('.done-summary').textContent = t('levelSummary', { kills: carry.kills, score: carry.score });
   start.hidden = true;
   title.stop();
-  openShop(carry, level);
+  openShop(carry, level, false);
 }
 // Ladenie: `?debug&victory` otvorí rovno výhru. Bez rozohranej hry nekonečný režim nespustí.
 if (asked.has('debug') && asked.has('victory')) {

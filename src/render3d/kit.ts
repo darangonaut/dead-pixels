@@ -17,9 +17,21 @@ THREE.ShaderChunk.lights_lambert_pars_fragment =
 export const LIT = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
 export const GLOW = new THREE.MeshBasicMaterial({ vertexColors: true });
 
+/** Vyblednutá, špinavá farba. Sýte odtiene robia z hranatých modelov hračky. */
+function grim(color: number): THREE.Color {
+  const c = new THREE.Color(color);
+  const hsl = c.getHSL({ h: 0, s: 0, l: 0 }, THREE.SRGBColorSpace);
+  // Krv a varovná červená ostanú sýte, nech ich vidno.
+  const red = hsl.h < 0.02 || hsl.h > 0.94;
+  return c.setHSL(hsl.h, hsl.s * (red ? 0.85 : 0.5), hsl.l * 0.8, THREE.SRGBColorSpace);
+}
+
 /** Skladá model z jednoduchých tvarov do jednej geometrie s farbami. */
 export class Kit {
   private parts: THREE.BufferGeometry[] = [];
+
+  /** `vivid` = farby bez vyblednutia: svetlá a veci, ktoré má hráč zbadať. */
+  constructor(private readonly vivid = false) {}
 
   add(
     geometry: THREE.BufferGeometry,
@@ -34,7 +46,7 @@ export class Kit {
     if (turn.some(Boolean))
       g.applyMatrix4(new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(...turn)));
     g.translate(x, y, z);
-    const c = new THREE.Color(color);
+    const c = this.vivid ? new THREE.Color(color) : grim(color);
     const count = g.getAttribute('position').count;
     const colors = new Float32Array(count * 3);
     for (let i = 0; i < count; i++) c.toArray(colors, i * 3);
@@ -100,3 +112,17 @@ export class Kit {
 
 export const shade = (color: number, k: number): number =>
   new THREE.Color(color).multiplyScalar(k).getHex();
+
+/** Nepravidelná kaluž s výbežkami, polomer asi 1. */
+export function splat(seed = 0): THREE.BufferGeometry {
+  const n = 11;
+  const points = Array.from({ length: n }, (_, i) => {
+    const noise = Math.abs(Math.sin((i + 1) * 12.9898 + seed * 78.233) * 43758.5453) % 1;
+    const r = 0.55 + noise * 0.45;
+    const a = (i / n) * Math.PI * 2;
+    return new THREE.Vector2(Math.cos(a) * r, Math.sin(a) * r * 0.8);
+  });
+  // Zaoblené laloky: ostré hroty vyzerali ako hviezdy.
+  const shape = new THREE.Shape(new THREE.SplineCurve([...points, points[0]!]).getPoints(26));
+  return new THREE.ShapeGeometry(shape).rotateX(-Math.PI / 2);
+}

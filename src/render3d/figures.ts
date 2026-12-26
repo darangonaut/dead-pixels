@@ -25,9 +25,9 @@ interface Look {
 }
 
 const LOOKS: Record<ZombieKind, Look> = {
-  walker: { skin: 0x8fb060, shirt: 0x6a4a78, pants: 0x39405a, hair: 0x3a3228, wide: 1, tall: 1 },
-  runner: { skin: 0xa8bc68, shirt: 0xb8403c, pants: 0x2a2c38, hair: 0x5a2a20, wide: 0.82, tall: 1 },
-  brute: { skin: 0x7a9a5a, shirt: 0x4a5a70, pants: 0x4a3a30, hair: 0x2a2a28, wide: 1.6, tall: 1.4 },
+  walker: { skin: 0x8c9a78, shirt: 0x4a4652, pants: 0x2e3240, hair: 0x3a3228, wide: 1, tall: 1 },
+  runner: { skin: 0xa09c80, shirt: 0x6a4038, pants: 0x2a2c38, hair: 0x5a2a20, wide: 0.82, tall: 1 },
+  brute: { skin: 0x748468, shirt: 0x4a5a70, pants: 0x4a3a30, hair: 0x2a2a28, wide: 1.6, tall: 1.4 },
   exploder: {
     skin: 0xc0b048,
     shirt: 0x9a8a3a,
@@ -53,64 +53,170 @@ function shapeOf(kind: ZombieKind): Shape {
   const known = shapes.get(kind);
   if (known) return known;
   const { skin, shirt, pants, hair, wide: w, tall: t } = LOOKS[kind];
-  const hip = 0.62 * t;
+  const hip = 0.78 * t;
+  const thin = Math.min(w, 1.15);
   const body = new Kit();
-  body.box(shirt, 0.46 * w, 0.72 * t, 0.78 * w, 0, hip, 0);
-  // Roztrhaná košeľa: pás kože a krv.
-  body.box(skin, 0.48 * w, 0.14 * t, 0.4 * w, 0.01, hip + 0.02, 0.12 * w);
-  body.box(0x8a1a22, 0.05, 0.3 * t, 0.34 * w, 0.23 * w, hip + 0.3 * t, -0.08 * w);
-  const neck = hip + 0.72 * t;
-  const head = 0.44 * Math.sqrt(w * t);
-  body.box(skin, head, head, head, 0.1 * w, neck, 0);
-  body.box(hair, head * 1.06, head * 0.3, head * 1.06, 0.06 * w, neck + head * 0.82, 0);
-  body.box(0x2a1218, 0.06, head * 0.16, head * 0.55, 0.1 * w + head / 2, neck + head * 0.16, 0);
+  // Zhrbené telo: driek, nad ním predklonený hrudník a hlava visiaca dopredu.
+  body.box(shirt, 0.3 * w, 0.36 * t, 0.5 * w, 0, hip, 0);
+  body.box(shirt, 0.38 * w, 0.5 * t, 0.72 * w, 0.1 * w, hip + 0.28 * t, 0, [0, 0, -0.35]);
+  // Roztrhaná košeľa: obnažený bok s rebrami a zaschnutá krv.
+  for (const i of [0, 1, 2])
+    body.box(
+      0xb8ad90,
+      0.04,
+      0.045 * t,
+      0.26 * w,
+      0.32 * w,
+      hip + (0.3 + i * 0.1) * t,
+      0.18 * w,
+      [0, 0, -0.35],
+    );
+  body.box(0x5e0c12, 0.05, 0.4 * t, 0.3 * w, 0.31 * w, hip + 0.26 * t, -0.16 * w, [0, 0, -0.35]);
+  const head = 0.34 * Math.sqrt(thin * t);
+  const neck = hip + 0.7 * t;
+  const front = 0.34 * w;
+  body.box(skin, 0.22, 0.2 * t, 0.16 * thin, 0.24 * w, neck - 0.1 * t, 0, [0, 0, -0.7]);
+  body.box(skin, head, head * 0.8, head * 0.86, front, neck + head * 0.25, 0, [0.16, 0, -0.12]);
+  // Otvorená čeľusť a prázdne jamy okolo očí.
+  body.box(
+    shade(skin, 0.8),
+    head * 0.7,
+    head * 0.2,
+    head * 0.6,
+    front + head * 0.14,
+    neck - head * 0.12,
+    0,
+    [0.16, 0, -0.35],
+  );
+  body.box(
+    0x1a0508,
+    head * 0.5,
+    head * 0.3,
+    head * 0.62,
+    front + head * 0.27,
+    neck + head * 0.08,
+    0,
+    [0.16, 0, 0],
+  );
+  for (const side of [-1, 1])
+    body.box(
+      0x120a0c,
+      0.05,
+      head * 0.28,
+      head * 0.28,
+      front + head * 0.5,
+      neck + head * (0.62 - side * 0.03),
+      side * head * 0.2,
+      [0.16, 0, 0],
+    );
+  // Zvyšky vlasov v chumáčoch, medzi nimi holá lebka.
+  body.box(
+    hair,
+    head * 0.45,
+    head * 0.14,
+    head * 0.4,
+    front - head * 0.22,
+    neck + head * 1,
+    -head * 0.2,
+    [0.16, 0.4, 0],
+  );
+  body.box(
+    hair,
+    head * 0.2,
+    head * 0.5,
+    head * 0.8,
+    front - head * 0.5,
+    neck + head * 0.45,
+    0,
+    [0.16, 0, 0],
+  );
+  body.box(
+    0x5e0c12,
+    head * 0.3,
+    head * 0.05,
+    head * 0.3,
+    front + head * 0.2,
+    neck + head * 1.03,
+    head * 0.2,
+    [0.16, 0.6, 0],
+  );
   if (kind === 'exploder') {
-    body.rock(skin, 0.72, 0.12, hip + 0.5, 0, 1);
+    body.rock(skin, 0.68, 0.14, hip + 0.4, 0, 1);
     for (const [y, z] of [
-      [0.75, 0.3],
-      [0.4, -0.35],
-      [0.9, -0.15],
+      [0.72, 0.3],
+      [0.35, -0.35],
+      [0.8, -0.15],
+      [0.45, 0.2],
     ] as const)
-      body.rock(0xe86a30, 0.16, 0.62, hip + y - 0.1, z);
+      body.rock(0x9a2c1c, 0.14, 0.62, hip + y - 0.1, z);
   }
-  if (kind === 'spitter') body.rock(0xb4ff5a, 0.16, 0.36, neck + 0.12, 0);
+  if (kind === 'spitter') body.rock(0x8fd83a, 0.15, front + 0.12, neck - 0.06, 0);
   if (kind === 'boss') {
-    // Mäsiar: zástera a opasok.
-    body.box(0xf2ece0, 0.08, 1.7, 1.2, 0.52, hip - 0.4, 0);
-    body.box(0x9a1a22, 0.1, 0.8, 0.7, 0.54, hip + 0.1, 0.1);
-    body.box(0x4a2e20, 1.02, 0.18, 1.68, 0, hip, 0);
+    // Mäsiar: zakrvavená zástera a opasok.
+    body.box(0xc9c0ae, 0.1, 1.7, 1.2, 0.66, hip - 0.5, 0);
+    body.box(0x6a0e14, 0.12, 1.2, 0.8, 0.68, hip - 0.3, 0.1);
+    body.box(0x3a241a, 1.02, 0.18, 1.4, 0.1, hip, 0);
   }
+  // Dlhé ruky, každá inak: jedna siaha po hráčovi, druhá visí.
   const arms = new Kit();
-  const reach = 0.72 * Math.sqrt(t) * (w > 1.3 ? 1.3 : 1);
+  const reach = 0.86 * Math.sqrt(t) * (w > 1.3 ? 1.2 : 1);
+  const limb = 0.095 * thin * (w > 1.3 ? 1.7 : 1);
   for (const side of [-1, 1]) {
-    arms.box(shirt, reach * 0.45, 0.2 * w, 0.2 * w, reach * 0.22, -0.1 * w, side * 0.46 * w);
+    const droop = side > 0 ? -0.12 : -0.6;
+    const [dx, dy] = [Math.cos(droop), Math.sin(droop)];
+    const z = side * 0.4 * w;
+    arms.box(
+      shirt,
+      reach * 0.5,
+      limb * 1.25,
+      limb * 1.25,
+      0.1 * w + dx * reach * 0.25,
+      dy * reach * 0.25 - limb / 2,
+      z,
+      [0, 0, droop],
+    );
     arms.box(
       skin,
-      reach * 0.6,
-      0.16 * w,
-      0.16 * w,
-      reach * 0.7,
-      -0.08 * w - side * 0.05,
-      side * 0.42 * w,
+      reach * 0.55,
+      limb,
+      limb,
+      0.1 * w + dx * reach * 0.72,
+      dy * reach * 0.72 - limb / 2,
+      z,
+      [0, 0, droop],
     );
+    // Prsty.
+    for (const i of [-1, 0, 1])
+      arms.box(
+        shade(skin, 0.6),
+        0.2,
+        0.035,
+        0.035,
+        0.1 * w + dx * (reach + 0.08),
+        dy * (reach + 0.08),
+        z + i * 0.055,
+        [0, i * 0.3, droop - 0.3],
+      );
   }
   if (kind === 'boss') {
-    arms.box(0x5e3d24, 0.5, 0.12, 0.12, reach + 0.3, 0, 0.88);
-    arms.box(0xcdd6e2, 0.8, 0.62, 0.08, reach + 0.9, -0.2, 0.88);
+    arms.box(0x4a3020, 0.5, 0.12, 0.12, reach + 0.4, -0.2, 0.84);
+    arms.box(0xa8b0bc, 0.8, 0.66, 0.06, reach + 1, -0.4, 0.84);
+    arms.box(0x6a0e14, 0.7, 0.16, 0.08, reach + 1, -0.4, 0.84);
   }
   const leg = new Kit()
-    .box(pants, 0.26 * w, hip, 0.28 * w, 0, -hip, 0)
-    .box(0x1c1a20, 0.38 * w, 0.14 * t, 0.3 * w, 0.06 * w, -hip, 0);
-  const eyes = new Kit();
+    .box(pants, 0.19 * w, hip * 0.6, 0.21 * w, 0, -hip * 0.6, 0)
+    .box(kind === 'boss' ? pants : skin, 0.13 * w, hip * 0.45, 0.14 * w, -0.03, -hip, 0)
+    .box(0x14120f, 0.32 * w, 0.1 * t, 0.2 * w, 0.06 * w, -hip, 0);
+  const eyes = new Kit(true);
   for (const side of [-1, 1])
     eyes.box(
-      kind === 'boss' ? 0xff3a2a : 0xffd84a,
-      0.06,
-      head * 0.17,
-      head * 0.2,
-      0.1 * w + head / 2,
-      neck + head * 0.5,
-      side * head * 0.25,
+      kind === 'spitter' ? 0xa8ff60 : kind === 'boss' ? 0xff2010 : 0xff5a30,
+      0.05,
+      head * 0.15,
+      head * 0.16,
+      front + head * 0.54,
+      neck + head * (0.7 - side * 0.03),
+      side * head * 0.2,
     );
   const shape: Shape = {
     body: body.build(),
@@ -118,8 +224,8 @@ function shapeOf(kind: ZombieKind): Shape {
     leg: leg.build(),
     eyes: eyes.build(),
     hip,
-    gap: 0.2 * w,
-    shoulder: hip + 0.58 * t,
+    gap: 0.15 * w,
+    shoulder: hip + 0.6 * t,
   };
   shapes.set(kind, shape);
   return shape;
@@ -208,28 +314,28 @@ function weaponKit(weapon: WeaponId): Kit {
 
 /** Hrdina: tyrkysová bunda, batoh, baterka na pleci a zbraň, ktorú práve drží. */
 export function hero(weapons: readonly WeaponId[]) {
-  const hip = 0.66;
+  const hip = 0.76;
   const body = new Kit()
-    .box(0x2f9aa0, 0.5, 0.74, 0.82, 0, hip, 0)
-    .box(0xd8a52e, 0.52, 0.12, 0.84, 0, hip + 0.3, 0)
-    .box(0x2a2e3a, 0.54, 0.12, 0.86, 0, hip - 0.02, 0)
-    .box(0x9a5a34, 0.3, 0.6, 0.6, -0.36, hip + 0.1, 0)
-    .box(0xe8b48c, 0.42, 0.42, 0.42, 0.06, hip + 0.74, 0)
-    .box(0x5a3420, 0.48, 0.2, 0.48, 0.02, hip + 1.06, 0)
-    .box(0x5a3420, 0.14, 0.3, 0.46, -0.18, hip + 0.84, 0);
+    .box(0x2c6f78, 0.38, 0.68, 0.66, 0.02, hip, 0)
+    .box(0x22262e, 0.42, 0.34, 0.68, 0.02, hip + 0.2, 0)
+    .box(0x1c1e26, 0.42, 0.1, 0.68, 0, hip - 0.02, 0)
+    .box(0x6e4630, 0.26, 0.54, 0.5, -0.3, hip + 0.1, 0)
+    .box(0xd8a888, 0.31, 0.32, 0.29, 0.08, hip + 0.72, 0)
+    .box(0x3a2418, 0.36, 0.14, 0.34, 0.05, hip + 0.96, 0)
+    .box(0x3a2418, 0.1, 0.24, 0.32, -0.1, hip + 0.8, 0);
   const arms = new Kit();
   for (const side of [-1, 1]) {
-    arms.box(0x267c84, 0.5, 0.2, 0.2, 0.22, -0.1, side * 0.42, [0, side * 0.45, 0]);
+    arms.box(0x267c84, 0.5, 0.17, 0.17, 0.22, -0.1, side * 0.36, [0, side * 0.45, 0]);
     arms.box(0xe8b48c, 0.2, 0.16, 0.16, 0.5, -0.08, side * 0.2);
   }
   const shape: Shape = {
     body: body.build(),
     arms: arms.build(),
     leg: new Kit()
-      .box(0x3a4a78, 0.26, hip, 0.28, 0, -hip, 0)
+      .box(0x343c54, 0.22, hip, 0.24, 0, -hip, 0)
       .box(0x20222c, 0.4, 0.14, 0.3, 0.06, -hip, 0)
       .build(),
-    eyes: new Kit().box(0xfff4d0, 0.08, 0.12, 0.12, 0.3, hip + 0.56, 0.34).build(),
+    eyes: new Kit(true).box(0xfff4d0, 0.08, 0.12, 0.12, 0.3, hip + 0.56, 0.34).build(),
     hip,
     gap: 0.2,
     shoulder: hip + 0.56,
@@ -247,7 +353,7 @@ export function hero(weapons: readonly WeaponId[]) {
 
 /** Veci na zemi. */
 export function pickup(kind: Pickup['kind'], weapon?: WeaponId): THREE.Mesh {
-  const kit = new Kit();
+  const kit = new Kit(true);
   switch (kind) {
     case 'health':
       kit

@@ -9,7 +9,7 @@ import {
   type CityMap,
   type District,
 } from '@/game/map';
-import { CELL, GLOW, Kit, LIT, shade, U } from './kit';
+import { CELL, GLOW, Kit, LIT, shade, U, splat } from './kit';
 
 const WALLS: Record<District, readonly number[]> = {
   city: [0xa8503e, 0x3f7f8c, 0xc79a4e, 0x6d7488, 0x8a5a72],
@@ -106,7 +106,7 @@ export function buildCity(map: CityMap): City {
     for (let cx = 0; cx < width; cx += CHUNK) {
       const ground = new Kit();
       const solid = new Kit();
-      const lit = new Kit();
+      const lit = new Kit(true);
       const blocker = new Kit();
       for (let y = cy; y < Math.min(height, cy + CHUNK); y++)
         for (let x = cx; x < Math.min(width, cx + CHUNK); x++) {
@@ -120,6 +120,7 @@ export function buildCity(map: CityMap): City {
             continue;
           }
           floor(x, y, ground);
+          litter(x, y, ground);
           if (t === Tile.Car && !(v(x, y) & 0x20)) car(x, y, solid, lit);
           else if (t === Tile.Tree) tree(solid, mx, mz, cellNoise(x, y, 5));
           else if (t === Tile.Lamp) {
@@ -155,7 +156,7 @@ export function buildCity(map: CityMap): City {
   helipad(map, group);
 
   const bulbs = map.lamps.map((l) => {
-    const mesh = new Kit()
+    const mesh = new Kit(true)
       .box(0xffffff, 0.5, 0.1, 0.26, l.x * U, 3.5, l.y * U)
       .mesh(new THREE.MeshBasicMaterial({ color: 0xffe2a0 }), false);
     group.add(mesh);
@@ -256,6 +257,42 @@ export function buildCity(map: CityMap): City {
           flat(0xe0b72e, i ? 0.3 : 2, i ? 2 : 0.3, i * 0.85, j * 0.85);
   }
 
+  /** Čo ostalo po ľuďoch: zaschnutá krv, šmuhy, papiere a sutina. */
+  function litter(x: number, y: number, kit: Kit): void {
+    const n = (k: number) => cellNoise(x, y, k);
+    const X = x * CELL + 0.4 + n(51) * 1.2;
+    const Z = y * CELL + 0.4 + n(52) * 1.2;
+    if (n(53) < 0.016) {
+      const [size, turn] = [0.7 + n(55) * 0.8, n(56) * 6];
+      kit.add(splat(n(54)).scale(size, 1, size), 0x2c0609, X, 0.036, Z, [0, turn, 0]);
+      // Niekoho odtiahli: šmuha sa postupne zužuje.
+      if (n(54) < 0.5) {
+        const long = 2 + n(57) * 1.6;
+        const trail = new THREE.Shape([
+          new THREE.Vector2(0, -0.34),
+          new THREE.Vector2(long * 0.5, -0.2),
+          new THREE.Vector2(long, 0.12),
+          new THREE.Vector2(long * 0.6, 0.16),
+          new THREE.Vector2(0, 0.3),
+        ]);
+        const smear = new THREE.ShapeGeometry(trail).rotateX(-Math.PI / 2);
+        kit.add(smear, 0x2c0609, X, 0.034, Z, [0, turn, 0]);
+      }
+    } else if (n(53) < 0.06) kit.box(0xa09a88, 0.34, 0.02, 0.24, X, 0.02, Z, [0, n(56) * 6, 0]);
+    else if (n(53) < 0.13)
+      for (const i of [0, 1, 2])
+        kit.box(
+          0x55524e,
+          0.12 + n(58 + i) * 0.16,
+          0.1,
+          0.16,
+          X + n(61 + i) * 0.7,
+          0,
+          Z + n(64 + i) * 0.7,
+          [0, n(67 + i) * 6, 0],
+        );
+  }
+
   function building(x: number, y: number, solid: Kit, lit: Kit, blocker: Kit): void {
     const open = (i: number, j: number) =>
       x + i >= 0 &&
@@ -298,9 +335,9 @@ export function buildCity(map: CityMap): City {
     // Okná len na strane, ktorú kamera vidí.
     if (h > 2.8 && open(0, 1))
       for (let k = 0; k < Math.floor((h - 1) / 1.4); k++) {
-        const on = cellNoise(x, y * 7 + k, 35) < (district === 'metro' ? 0.05 : 0.13);
+        const on = cellNoise(x, y * 7 + k, 35) < (district === 'metro' ? 0.02 : 0.05);
         solid.box(shade(wall, 1.3), 1.06, 1, 0.1, X, 1.1 + k * 1.4, Z + 1);
-        (on ? lit : solid).box(on ? 0xffc766 : 0x1d2c44, 0.84, 0.78, 0.14, X, 1.2 + k * 1.4, Z + 1);
+        (on ? lit : solid).box(on ? 0xa8702c : 0x141a26, 0.84, 0.78, 0.14, X, 1.2 + k * 1.4, Z + 1);
       }
     const r = cellNoise(x, y, 37);
     if (h > 2 && r < 0.09) {
@@ -427,7 +464,7 @@ function helipad(map: CityMap, group: THREE.Group): void {
   for (const i of [-1.1, 1.1]) kit.box(0xe8e0c0, 0.6, 0.03, 3.4, X + i, 0.06, Z);
   kit.box(0xe8e0c0, 1.8, 0.03, 0.6, X, 0.06, Z);
   group.add(kit.mesh(LIT, false));
-  const lights = new Kit();
+  const lights = new Kit(true);
   for (let i = 0; i < 8; i++) {
     const a = (i * Math.PI) / 4;
     lights.box(0xff4a40, 0.22, 0.16, 0.22, X + Math.cos(a) * 3.8, 0.04, Z + Math.sin(a) * 3.8);

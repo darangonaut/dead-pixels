@@ -95,7 +95,11 @@ const BUMP = /* glsl */ `
   vec3 r1 = cross(py, normal);
   vec3 r2 = cross(normal, px);
   float det = dot(px, r1);
-  vec3 slope = sign(det) * (dFdx(relief) * r1 + dFdy(relief) * r2);
+  // Ostrá hrana na jednom bode by inak iskrila po štvorčekoch.
+  vec2 most = 0.45 * vec2(length(px), length(py));
+  float dx = clamp(dFdx(relief), -most.x, most.x);
+  float dy = clamp(dFdy(relief), -most.y, most.y);
+  vec3 slope = sign(det) * (dx * r1 + dy * r2);
   normal = normalize(abs(det) * normal - slope);
 }
 `;
@@ -191,16 +195,16 @@ vec4 tile(vec2 c) {
     // Záplaty: tmavší asfalt so zaliatym okrajom.
     vec2 field = vec2(5.3, 3.9);
     vec2 g = floor(p / field);
-    if (hash(g) < 0.42) {
+    if (hash(g) < 0.3) {
       vec2 q = abs(p - (g + 0.5) * field) - field * vec2(0.14 + 0.22 * hash(g + 7.0), 0.12 + 0.2 * hash(g + 3.0));
-      float d = max(q.x, q.y) + (mid.a - 0.5) * 0.16;
+      float d = max(q.x, q.y) + (mid.a - 0.5) * 0.08;
       c *= mix(1.0, 0.68, smoothstep(0.03, -0.03, d));
       float tar = 1.0 - smoothstep(0.03, 0.08, abs(d));
-      c *= 1.0 - 0.5 * tar;
+      c *= 1.0 - 0.32 * tar;
       relief += tar * 0.012;
     }
     float web = 1.0 - smoothstep(0.0, 0.1, texture2D(grain, p * 0.14 + (mid.ar - 0.5) * 0.06).b);
-    crack = max(crack * smoothstep(0.35, 0.5, big.a), web * smoothstep(0.62, 0.74, big.a));
+    crack = max(crack * smoothstep(0.42, 0.58, big.a), web * smoothstep(0.7, 0.82, big.a));
     wet = smoothstep(0.56, 0.68, big.r * 0.72 + mid.a * 0.28);
     // Vyjazdené koľaje a olej.
     c *= 0.86 + 0.28 * smoothstep(0.3, 0.6, big.a);
@@ -226,14 +230,14 @@ vec4 tile(vec2 c) {
   } else if (k == 1) {
     vec2 g = floor(p);
     float t = hash(g);
-    float gap = max(seam(p.x, 1.0, 0.035), seam(p.y, 1.0, 0.035));
+    float gap = max(seam(p.x, 1.0, 0.012), seam(p.y, 1.0, 0.012));
     c *= 0.82 + 0.3 * t;
     crack *= step(0.72, hash(g + 11.0));
     // Chýbajúca alebo prepadnutá platňa.
     if (t > 0.965) { c *= 0.45; relief += mid.r * 0.05; }
     c *= 1.0 - 0.68 * gap;
     relief += (1.0 - gap) * 0.03 + t * 0.004;
-    c = mix(c, vec3(0.03, 0.042, 0.016), gap * smoothstep(0.5, 0.62, big.a));
+    c = mix(c, vec3(0.03, 0.036, 0.02), gap * smoothstep(0.5, 0.62, mid.a));
     wet = smoothstep(0.64, 0.74, big.r * 0.7 + mid.a * 0.3) * 0.7;
   } else if (k == 2) {
     // Medzi trsmi presvitá hlina, tráva je natiahnutá do stebiel.
@@ -257,7 +261,7 @@ vec4 tile(vec2 c) {
     vec4 band = rail * step(0.22, edge) * step(edge, vec4(0.56)) * (1.0 - wall);
     float line = max(max(band.x, band.y), max(band.z, band.w));
     if (k == 6) line = step(0.5, fract((p.x + p.y) * 0.7)) * 0.8;
-    c = mix(c, vec3(0.36, 0.23, 0.035), line * smoothstep(0.26, 0.55, mid.a * 0.7 + tiny.g * 0.4));
+    c = mix(c, vec3(0.36, 0.23, 0.035), line * smoothstep(0.36, 0.62, mid.a * 0.7 + tiny.g * 0.4) * 0.85);
   } else if (k == 4) {
     vec2 g = floor(p / 0.5);
     float t = hash(g);
@@ -285,10 +289,10 @@ vec4 tile(vec2 c) {
   }
 
   c *= 1.0 - 0.72 * crack * (1.0 - wet * 0.6);
-  relief -= crack * 0.03;
+  relief -= crack * 0.012;
   relief *= 1.0 - wet * 0.9;
   c *= 1.0 - 0.5 * wet;
-  gloss += wet * 0.22;
+  gloss = (gloss + wet * 0.22) * (1.0 - crack);
   // Pri stenách sa drží špina a svetlo tam nedosiahne.
   vec4 dark = mix(vec4(1.0), smoothstep(-0.25, 0.85 + 0.5 * (mid.r - 0.5), edge), wall);
   c *= 0.35 + 0.65 * dark.x * dark.y * dark.z * dark.w;
@@ -350,7 +354,7 @@ vec2 bricks(vec2 p) {
       float lip = smoothstep(0.575, 0.605, rot) * (1.0 - bare);
       c *= 1.0 + 0.35 * lip;
       c = mix(c, clay, bare);
-      relief = mix(relief + 0.05, depth, bare);
+      relief = mix(relief + 0.02, depth, bare);
       crack *= (1.0 - bare) * smoothstep(0.42, 0.55, big.a);
     }
   } else if (k == 3) {
@@ -372,10 +376,10 @@ vec2 bricks(vec2 p) {
     gloss = wet * 0.25;
     crack *= 0.4;
   } else if (k == 5) {
-    float stones = smoothstep(0.02, 0.3, texture2D(grain, p * 0.4).b);
-    c *= 0.4 + 0.8 * stones;
+    float stones = smoothstep(0.02, 0.3, texture2D(grain, p * 1.3).b);
+    c *= 0.55 + 0.6 * stones;
     c *= 0.7 + 0.6 * big.r;
-    relief = stones * 0.05;
+    relief = stones * 0.02;
     crack = 0.0;
   } else if (k == 6) {
     float rust = smoothstep(0.5, 0.75, mid.a * 0.55 + run * 0.45);
@@ -396,7 +400,7 @@ vec2 bricks(vec2 p) {
   } else if (k == 8) {
     c *= 0.6 + 0.9 * smoothstep(0.3, 0.8, big.a);
     c += vec3(0.02, 0.026, 0.032) * smoothstep(0.4, 0.8, texture2D(grain, vec2(p.x * 0.1 + p.y * 0.12, 0.2)).r);
-    gloss = 0.3;
+    gloss = 0.1;
     relief = 0.0;
     crack = 0.0;
   } else if (k == 9) {
@@ -417,7 +421,8 @@ vec2 bricks(vec2 p) {
     c *= 0.5 + 0.5 * smoothstep(-0.1, 0.9 + 0.6 * (mid.r - 0.5), vWorld.y);
   }
   c *= 1.0 - 0.65 * crack;
-  relief -= crack * 0.03;
+  gloss *= 1.0 - crack;
+  relief -= crack * 0.012;
   diffuseColor.rgb = c;
 }
 `,

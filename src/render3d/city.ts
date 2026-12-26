@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { cellNoise, Tile, type CityMap } from '@/game/map';
-import { addBuilding } from './buildings';
+import { addBuilding, MARGIN } from './buildings';
 import { addGround, addLitter, AROUND, groundTiles } from './ground';
 import { CELL, Kit, LIT, U } from './kit';
 import {
@@ -49,15 +49,15 @@ export function buildCity(map: CityMap): City {
   const hidden = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
 
   const CHUNK = 12;
-  for (let cy = 0; cy < height; cy += CHUNK)
-    for (let cx = 0; cx < width; cx += CHUNK) {
+  for (let cy = -MARGIN; cy < height + MARGIN; cy += CHUNK)
+    for (let cx = -MARGIN; cx < width + MARGIN; cx += CHUNK) {
       const plane = new Shell();
       const shell = new Shell();
       const solid = new Kit();
       const lit = new Kit(true);
       const blocker = new Kit();
-      for (let y = cy; y < Math.min(height, cy + CHUNK); y++)
-        for (let x = cx; x < Math.min(width, cx + CHUNK); x++) {
+      for (let y = cy; y < Math.min(height + MARGIN, cy + CHUNK); y++)
+        for (let x = cx; x < Math.min(width + MARGIN, cx + CHUNK); x++) {
           const t = at(x, y);
           const X = x * CELL;
           const Z = y * CELL;

@@ -39,6 +39,8 @@ const ARC = 5;
 const FLOOR = 1.45;
 const GROUND_FLOOR = 2.05;
 const RIM = 0.32;
+/** O koľko políčok mesto pokračuje za okrajom mapy, nech sa strechy nekončia v prázdne. */
+export const MARGIN = 6;
 const SACK = new THREE.IcosahedronGeometry(1, 1);
 
 /** Koľko políčok na sever je najbližšie voľné miesto (kamera sa pozerá z juhu). */
@@ -80,7 +82,8 @@ export function addBuilding(
 ): void {
   const { at, map } = site;
   const { width, height, district } = map;
-  const inside = (i: number, j: number) => i >= 0 && j >= 0 && i < width && j < height;
+  const inside = (i: number, j: number) =>
+    i >= -MARGIN && j >= -MARGIN && i < width + MARGIN && j < height + MARGIN;
   const open = (i: number, j: number) => inside(x + i, y + j) && at(x + i, y + j) !== Tile.Building;
   /** Výška suseda; ulica má nulu, za okrajom mapy dom pokračuje. */
   const level = (i: number, j: number) =>
@@ -427,7 +430,7 @@ function opening(
       const p = (du: number, dy: number) => Shell.at(s, u + du, edge + (v ? -dy : dy), -0.1);
       const tri: [Vec, Vec, Vec] = [p(0, 0), p(e, 0), p(0, 0.2 + m(160) * 0.3)];
       if (e < 0 !== (v === 1)) tri.reverse();
-      shell.quad(0x9fb4c0, Skin.Glass, [...tri, tri[2]]);
+      shell.quad(0x4c5a62, Skin.Glass, [...tri, tri[2]]);
     }
   else if (m(161) < 0.4)
     // Spustená žalúzia.
@@ -538,7 +541,7 @@ function shopFront(c: Cell, s: Side, wall: number, top: number, n: Noise): void 
     for (let k = 0; k < 6; k++) {
       const [a, b] = [-0.94 + k * 0.313, -0.94 + (k + 1) * 0.313];
       const sag = (u: number) => 1.36 - n(183) * 0.25 * (u + 1) * 0.5;
-      const color = k % 2 ? 0x9c968a : sign;
+      const color = k % 2 ? 0x78736a : sign;
       // Potrhaná markíza: jeden pás chýba.
       if (k === Math.floor(n(184) * 9)) continue;
       shell.quad(color, Skin.Plain, [

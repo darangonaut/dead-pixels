@@ -9,12 +9,14 @@ import {
   type GameEvent,
   type Zombie,
   type ZombieKind,
+  DIG_TIME,
 } from '@/game/game';
 import { WEAPON_ORDER } from '@/game/weapons';
 import type { View } from '@/render/view';
 import { buildCity, type City } from './city';
 import { Fire } from './fire';
 import { pickup } from './gear';
+import { mound } from './props';
 import {
   helicopter,
   hero,
@@ -45,6 +47,7 @@ const FLASHES = 3;
 const CORPSES = 90;
 const TRACERS = 24;
 
+const SOIL = 0x2a1d13;
 const RUN: Gait = { length: 1.9, swing: 0.72, full: 6 };
 const SNEAK: Gait = { length: 1, swing: 0.42, full: 2.5, crouch: 1 };
 const GAITS: Record<ZombieKind, Gait> = {
@@ -150,6 +153,7 @@ export class Renderer3D implements View {
   private readonly cam = { x: 0, y: 0 };
   private readonly kick = { x: 0, y: 0 };
   private shake = 0;
+  private heaps = new Set<string>();
   private hurt = 0;
   private swing = 0;
   private dropout = 0;
@@ -172,6 +176,8 @@ export class Renderer3D implements View {
 
     this.city = buildCity(city);
     this.scene.add(this.city.group);
+    for (const grave of this.game.graves)
+      for (const at of grave.done ? grave.spots : grave.spots.slice(0, 1)) this.heap(at.x, at.y);
 
     this.torch.castShadow = true;
     this.torch.shadow.mapSize.set(2048, 2048);
@@ -454,6 +460,11 @@ export class Renderer3D implements View {
         case 'lurkerRise':
           this.shake = Math.max(this.shake, 2);
           break;
+        case 'dig':
+          this.heap(e.x, e.y);
+          this.shake = Math.max(this.shake, 1.4);
+          this.burst(e.x, e.y, { count: 14, color: SOIL, speed: 4, life: 0.9, size: 0.11 });
+          break;
         case 'respawn':
           this.cam.x = this.game.player.x;
           this.cam.y = this.game.player.y;
@@ -479,6 +490,14 @@ export class Renderer3D implements View {
     shot.mesh.position.set(((a.x + b.x) / 2) * U, 1.1, ((a.y + b.y) / 2) * U);
     shot.mesh.rotation.y = -Math.atan2(b.y - a.y, b.x - a.x);
     shot.age = 0;
+  }
+
+  /** Rozhrabaná zem; na jednom mieste len raz. */
+  private heap(x: number, y: number): void {
+    const key = `${x},${y}`;
+    if (this.heaps.has(key)) return;
+    this.heaps.add(key);
+    this.scene.add(mound(x * U, y * U));
   }
 
   private burst(x: number, y: number, one: Burst): void {
@@ -742,6 +761,15 @@ export class Renderer3D implements View {
       tilt.rotation.z = (side * Math.PI) / 2;
       tilt.position.y = 0.26;
       if (z.twitch > 0) root.rotation.y += Math.sin(time * 70) * 0.12;
+    } else if (z.state === 'digging') {
+      // Najprv ruky, potom hlava a trup; čo je pod zemou, zakryje cesta.
+      const out = Math.max(0, 1 - z.stateTime / DIG_TIME);
+      root.position.y = -2.5 + 2.5 * out ** 0.7;
+      tilt.rotation.x = Math.sin(time * 5 + z.id) * 0.16 * (1 - out);
+      tilt.rotation.z = -0.3 * Math.sin(out * Math.PI);
+      arms.rotation.z = 1.35 * (1 - out) + Math.sin(time * 11 + z.id) * 0.2;
+      if (out > 0 && Math.random() < dt * 16)
+        this.burst(z.x, z.y, { count: 2, color: SOIL, speed: 2.6, life: 0.7, size: 0.09 });
     } else if (z.state === 'rising') {
       tilt.rotation.z = (side * Math.PI) / 4 + Math.sin(time * 30) * 0.12;
       tilt.position.y = 0.13;
@@ -757,7 +785,8 @@ export class Renderer3D implements View {
     }
     const p = this.game.player;
     const close = Math.hypot(p.x - z.x, p.y - z.y) < 26 && z.aware && this.game.respawn <= 0;
-    const lunge = !lying && z.state !== 'stunned' && z.blind <= 0 && !z.crawl;
+    const lunge =
+      !lying && z.state !== 'digging' && z.state !== 'stunned' && z.blind <= 0 && !z.crawl;
     figure.strike(lunge && (close || z.state === 'windup' || z.state === 'charge'), time, dt);
     if (z.blind > 0) {
       root.rotation.y += Math.sin(time * 9 + z.id) * 0.5;

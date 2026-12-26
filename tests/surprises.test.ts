@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { castRay } from '@/game/geometry';
-import { ALARM_TIME, Game, type GameEvent, type Input } from '@/game/game';
+import { ALARM_TIME, DIG_TIME, Game, type GameEvent, type Input } from '@/game/game';
 import { carHasAlarm, carHead, isSolid, Tile, TILE, tileAt } from '@/game/map';
 
 const idle: Input = {
@@ -30,6 +30,89 @@ function findGame(level: number, ok: (g: Game) => boolean): Game {
   }
   throw new Error('nenašla sa vhodná úroveň');
 }
+
+describe('zombie zo zeme', () => {
+  /** Hra s hráčom pri vstupe do úseku s hrobom, bez ostatných zombie. */
+  function atGrave(level: number) {
+    const game = findGame(level, (g) => g.graves.length > 0);
+    const grave = game.graves[0]!;
+    const p = game.player;
+    const { entry } = game.map.rooms[grave.room]!;
+    p.hp = 1e6;
+    [p.x, p.y] = [entry.x, entry.y];
+    game.room = grave.room - 1;
+    run(game, 0.1);
+    game.zombies = [];
+    return { game, grave, p };
+  }
+
+  it('sú na voľnom mieste mimo koľajníc, neskôr viac hrobov', () => {
+    for (const level of [1, 2, 5, 8])
+      for (let seed = 1; seed <= 30; seed++) {
+        const g = new Game(seed, level);
+        // Chýbať smie len v metre, kde sú všetky pokojné úseky tunely s koľajnicami.
+        const place = g.map.rooms.some(
+          (r) => ['calm', 'roam'].includes(r.encounter) && r.type !== 'tunnel',
+        );
+        if (place) expect(g.graves.length).toBeGreaterThanOrEqual(1);
+        expect(g.graves.length).toBeLessThanOrEqual(level >= 4 ? 2 : 1);
+        for (const { spots } of g.graves)
+          for (const s of spots) {
+            const [x, y] = [Math.floor(s.x / TILE), Math.floor(s.y / TILE)];
+            expect(isSolid(g.map, x, y)).toBe(false);
+            expect(tileAt(g.map, x, y)).not.toBe(Tile.Track);
+          }
+      }
+  });
+
+  it('kým je hráč ďaleko, nič sa nedeje; zblízka sa postupne vyhrabú a idú pomaly', () => {
+    const { game, grave, p } = atGrave(5);
+    const [first] = grave.spots;
+    expect(run(game, 1).some((e) => e.type === 'dig')).toBe(false);
+    expect(game.zombies).toHaveLength(0);
+
+    [p.x, p.y] = [first!.x + 30, first!.y];
+    const events = run(game, 0.2);
+    expect(events.some((e) => e.type === 'dig')).toBe(true);
+    expect(game.zombies).toHaveLength(grave.spots.length);
+    // Počas vyhrabávania stojí na mieste a neútočí.
+    const z = game.zombies[0]!;
+    const quiet = run(game, DIG_TIME - 0.4);
+    expect(z.state).toBe('digging');
+    expect([z.x, z.y]).toEqual([first!.x, first!.y]);
+    expect(quiet.some((e) => e.type === 'hurt')).toBe(false);
+    run(game, 3);
+    expect(game.zombies.every((o) => o.state === 'normal' && o.aware)).toBe(true);
+
+    // Rovnaká zombie bez stuhnutia prejde za ten istý čas viac.
+    const dash = (stiff: boolean) => {
+      const from = game.spawnZombie('walker', first!.x, first!.y);
+      from.stiff = stiff;
+      game.zombies = [from];
+      [p.x, p.y] = [first!.x + 60, first!.y];
+      run(game, 0.5);
+      return Math.hypot(from.x - first!.x, from.y - first!.y);
+    };
+    expect(dash(true)).toBeLessThan(dash(false) * 0.8);
+  });
+
+  it('dajú sa zastreliť už pri vyhrabávaní a po návrate na kontrolný bod sa neobjavia', () => {
+    const { game, grave, p } = atGrave(2);
+    [p.x, p.y] = [grave.spots[0]!.x + 24, grave.spots[0]!.y];
+    run(game, 0.6);
+    const z = game.zombies[0]!;
+    p.angle = Math.PI;
+    run(game, 1.2, { ...idle, aim: Math.PI, firing: true });
+    expect(z.hp).toBeLessThan(z.maxHp);
+    game.zombies = [];
+    p.hp = 1;
+    game.spawnZombie('walker', p.x + 4, p.y);
+    const died = run(game, 6);
+    expect(died.some((e) => e.type === 'respawn')).toBe(true);
+    [p.x, p.y] = [grave.spots[0]!.x + 24, grave.spots[0]!.y];
+    expect(run(game, 0.5).some((e) => e.type === 'dig')).toBe(false);
+  });
+});
 
 describe('falošný mŕtvy', () => {
   it('každá úroveň má aspoň jedného, od 4. úrovne viac', () => {

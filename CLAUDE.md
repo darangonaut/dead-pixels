@@ -12,6 +12,8 @@
   písmo a rozloženie 3D verzie je v `src/solid.css` pod `body.solid`; pixelová verzia ostáva bez zmeny.
   Chôdzu počíta `Figure.stride` zo skutočného posunu: nohy idú, kam ide postava, trup ostáva na mušku.
 - Zvuky z tmy (`Sound.night`) hrajú podľa smeru. Falošný mŕtvy (`lying`) musí mlčať, inak sa prezradí.
+- Hroby (`graves`): z rozhrabanej zeme sa pri hráčovi vyhrabú pomalé zombie (`digging`, `stiff`). Vopred vidno len
+  prvú kopu, ostatné sa otvoria až pri vyhrabávaní, inak by prekvapenie prezradili. Majú vlastnú náhodu.
 - Texty rozhrania len cez `t()` z `src/ui/i18n.ts` (slovenčina a angličtina).
 - Primárne pre počítač (myš + klávesnica): novinky ladiť a overovať na PC. Mobilné ovládanie
   zostáva, ale ďalej sa neladí ani netestuje.

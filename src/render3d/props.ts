@@ -583,3 +583,27 @@ export function helipad(map: CityMap, group: THREE.Group): void {
   }
   group.add(lights.mesh(GLOW, false));
 }
+
+/** Čerstvo rozhrabaná zem: nízka kopa hliny a hrudy okolo, nech si ju všímavý hráč všimne. */
+export function mound(X: number, Z: number): THREE.Mesh {
+  const n = (k: number) => cellNoise(Math.round(X * 4), Math.round(Z * 4), k);
+  const kit = new Kit();
+  const heap = new THREE.SphereGeometry(1, 14, 6, 0, Math.PI * 2, 0, Math.PI / 2);
+  const p = heap.getAttribute('position');
+  for (let i = 0; i < p.count; i++) {
+    const a = Math.atan2(p.getZ(i), p.getX(i));
+    const k = 0.86 + 0.14 * Math.sin(a * 3 + n(1) * 6) + 0.08 * Math.sin(a * 7 + n(2) * 6);
+    p.setXYZ(i, p.getX(i) * k, p.getY(i) * 0.15, p.getZ(i) * k * 0.76);
+  }
+  heap.computeVertexNormals();
+  kit.add(heap, 0x4a3424, 0, 0, 0, [0, n(3) * 6, 0]);
+  for (let i = 0; i < 9; i++) {
+    const a = n(10 + i) * Math.PI * 2;
+    const r = 0.45 + n(20 + i) * 0.55;
+    const size = 0.05 + n(30 + i) * 0.08;
+    kit.rock(0x3c2a1d, size, Math.cos(a) * r, size * 0.5, Math.sin(a) * r, 1);
+  }
+  const mesh = kit.mesh();
+  mesh.position.set(X, 0, Z);
+  return mesh;
+}

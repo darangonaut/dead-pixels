@@ -1104,6 +1104,24 @@ export function drawCorpse(kind: ZombieKind): PixelCanvas {
   return pc;
 }
 
+/** Rozhrabaná hlina, z ktorej sa vyhrabe zombie. */
+export function drawMound(): PixelCanvas {
+  const pc = new PixelCanvas(44, 36);
+  ellipse(pc, 22, 18, 21, 17, (nx, ny, x, y) => {
+    if (Math.hypot(nx, ny) + smooth(x, y, 77, 5) * 0.4 > 1.05) return null;
+    return shade(0x4a3424, 0.55 + pixelNoise(x, y, 78) * 0.5 - ny * 0.15);
+  });
+  return pc;
+}
+
+/** Hruda hliny. */
+export function drawClod(): PixelCanvas {
+  const pc = new PixelCanvas(5, 5);
+  pc.fillRect(0, 0, 5, 5, 0x4a3424);
+  pc.fillRect(0, 0, 4, 2, 0x6a4c34);
+  return pc;
+}
+
 // --- Predmety ---
 
 export function drawPickup(

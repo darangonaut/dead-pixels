@@ -56,9 +56,9 @@ export interface Zombie {
   timer: number;
   /**
    * Boss: príprava, rozbeh alebo omráčenie po náraze do steny. Falošný mŕtvy: leží
-   * (`lying`) a vstáva (`rising`).
+   * (`lying`) a vstáva (`rising`). Pochovaný: vyhrabáva sa (`digging`).
    */
-  state: 'normal' | 'windup' | 'charge' | 'stunned' | 'lying' | 'rising';
+  state: 'normal' | 'windup' | 'charge' | 'stunned' | 'lying' | 'rising' | 'digging';
   stateTime: number;
   dirX: number;
   dirY: number;
@@ -75,6 +75,8 @@ export interface Zombie {
   blind: number;
   /** Prišla o nohy: plazí sa pomaly za hráčom. */
   crawl: boolean;
+  /** Stuhnutá od ležania v zemi: ide pomalšie než ostatné. */
+  stiff: boolean;
 }
 
 /** Spustený alarm auta: húka, bliká a láka zombie z okolia. */
@@ -123,6 +125,15 @@ export interface Lurker {
   y: number;
   kind: ZombieKind;
   /** Už vstal alebo bol zabitý — po návrate na kontrolný bod sa neobjaví znova. */
+  done: boolean;
+}
+
+/** Rozhrabaná zem: keď hráč príde blízko, postupne sa z nej vyhrabú pomalé zombie. */
+export interface Grave {
+  room: number;
+  /** Miesta, kde vylezú; prvé je pri ceste a jediné vidno vopred. */
+  spots: Vec[];
+  /** Už sa vyhrabali — po návrate na kontrolný bod sa neobjavia znova. */
   done: boolean;
 }
 
@@ -257,6 +268,7 @@ export type GameEvent =
   | { type: 'barrel'; tile: number }
   | { type: 'twitch'; x: number; y: number }
   | { type: 'lurkerRise'; x: number; y: number }
+  | { type: 'dig'; x: number; y: number }
   | { type: 'grab'; x: number; y: number }
   | { type: 'powerFlicker' }
   | { type: 'blackout' }
@@ -297,6 +309,12 @@ const EXPLOSION_RADIUS = 44;
 const LURKER_REACH = 30;
 const LURKER_CLOSE = 16;
 const LURKER_RISE = 0.5;
+/** Ako blízko musí hráč prísť, aby sa zem pohla. */
+const GRAVE_REACH = 44;
+/** Ako dlho sa zombie vyhrabáva (s); druhá a ďalšie začnú vždy o kúsok neskôr. */
+export const DIG_TIME = 1.9;
+const DIG_DELAY = 0.55;
+const STIFF_SPEED = 0.6;
 /** Výpadok: blikanie (s), potom tma, krik a horda (časy od začiatku tmy). */
 const OUTAGE_FLICKER = 1.2;
 const OUTAGE_SCREAM = 1.4;
@@ -403,6 +421,7 @@ export class Game {
   /** Náhoda pre prekvapenia (oddelená, aby nemenila mapu ani priebeh boja). */
   private readonly surprise: () => number;
   readonly lurkers: Lurker[] = [];
+  readonly graves: Grave[] = [];
   outage: Outage | null = null;
   alarms: CarAlarm[] = [];
   survivor: Survivor | null = null;
@@ -466,6 +485,7 @@ export class Game {
     this.planLurkers();
     this.planOutage();
     this.planSurvivor();
+    this.planGraves(createRng(seed ^ 0xd16 ^ Math.imul(level, 104729)));
   }
 
   /** Bod pred oknom preživšieho (v úseku). */
@@ -556,12 +576,19 @@ export class Game {
   }
 
   /** Voľné políčko najbližšie k bodu (svet) vo vnútri úseku, ďalej od vstupu. */
-  private freeSpotNear(room: Room, x: number, y: number, minFromEntry: number): Vec | null {
+  private freeSpotNear(
+    room: Room,
+    x: number,
+    y: number,
+    minFromEntry: number,
+    tracks = true,
+  ): Vec | null {
     let best: Vec | null = null;
     let bestD = Infinity;
     for (let ty = room.y0 + 1; ty <= room.y1 - 1; ty++)
       for (let tx = room.x0 + 1; tx <= room.x1 - 1; tx++) {
         if (isSolid(this.map, tx, ty)) continue;
+        if (!tracks && tileAt(this.map, tx, ty) === Tile.Track) continue;
         const at = { x: (tx + 0.5) * TILE, y: (ty + 0.5) * TILE };
         if (Math.hypot(at.x - room.entry.x, at.y - room.entry.y) < minFromEntry) continue;
         const d = Math.hypot(at.x - x, at.y - y);
@@ -593,6 +620,61 @@ export class Game {
       if (!at) continue;
       const kind: ZombieKind = this.level >= 3 && this.surprise() < 0.4 ? 'runner' : 'walker';
       this.lurkers.push({ room: room.index, x: at.x, y: at.y, kind, done: false });
+    }
+  }
+
+  /**
+   * Hroby pri ceste: jeden, od 4. úrovne dva, v tichých úsekoch bez falošných mŕtvych a výpadku.
+   * Vlastná náhoda, aby ostatné prekvapenia ostali, kde boli.
+   */
+  private planGraves(rng: () => number): void {
+    const taken = new Set([...this.lurkers.map((l) => l.room), this.outage?.room]);
+    const quiet = this.quietRooms().sort(() => rng() - 0.5);
+    const order = [
+      ...quiet.filter((r) => !taken.has(r.index)),
+      ...quiet.filter((r) => taken.has(r.index)),
+    ];
+    const size = 2 + (this.level >= 3 ? 1 : 0) + (this.level >= 7 ? 1 : 0);
+    const count = this.level >= 4 ? 2 : 1;
+    for (const room of order) {
+      // Úsek zo samých koľajníc hrob nemá, skúsi sa ďalší.
+      if (this.graves.length >= count) return;
+      const out = room.doorOut !== null ? this.map.gates[room.doorOut]! : this.map.exit;
+      const t = 0.4 + rng() * 0.25;
+      const turn = rng() * Math.PI * 2;
+      const spots: Vec[] = [];
+      for (let i = 0; i < size; i++) {
+        const a = turn + (i / (size - 1)) * Math.PI * 2;
+        const far = i === 0 ? 0 : 30;
+        const at = this.freeSpotNear(
+          room,
+          room.entry.x + (out.x - room.entry.x) * t + Math.cos(a) * far,
+          room.entry.y + (out.y - room.entry.y) * t + Math.sin(a) * far,
+          TILE * 4,
+          false,
+        );
+        if (at && !spots.some((s) => Math.hypot(s.x - at.x, s.y - at.y) < TILE)) spots.push(at);
+      }
+      if (spots.length) this.graves.push({ room: room.index, spots, done: false });
+    }
+  }
+
+  /** Hráč prišiel k hrobu: zem sa pohne a zombie začnú jedna po druhej liezť von. */
+  private updateGraves(): void {
+    const p = this.player;
+    for (const grave of this.graves) {
+      const [first] = grave.spots;
+      if (grave.done || grave.room !== this.room || !first) continue;
+      if (Math.hypot(first.x - p.x, first.y - p.y) > GRAVE_REACH) continue;
+      grave.done = true;
+      grave.spots.forEach((at, i) => {
+        const z = this.spawnZombie('walker', at.x, at.y, grave.room);
+        z.state = 'digging';
+        z.stateTime = DIG_TIME + i * DIG_DELAY;
+        z.stiff = true;
+        z.angle = Math.atan2(p.y - at.y, p.x - at.x);
+      });
+      this.events.push({ type: 'dig', x: first.x, y: first.y });
     }
   }
 
@@ -643,6 +725,7 @@ export class Game {
     this.updateHorde(dt);
     this.updateAlarms(dt);
     this.updateSurvivor(dt);
+    this.updateGraves();
     this.updateZombies(dt);
     this.updateSpits(dt);
     this.updateGrenades(dt);
@@ -931,7 +1014,8 @@ export class Game {
     p.focusCooldown = FOCUS_COOLDOWN;
     const range = FOCUS_RANGE * this.flashlightScale;
     for (const z of this.zombies) {
-      if (z.hp <= 0 || z.state === 'lying' || z.state === 'charge') continue;
+      if (z.hp <= 0 || z.state === 'lying' || z.state === 'charge' || z.state === 'digging')
+        continue;
       const dx = z.x - p.x;
       const dy = z.y - p.y;
       const d = Math.hypot(dx, dy);
@@ -1350,6 +1434,7 @@ export class Game {
       lureTime: 0,
       blind: 0,
       crawl: false,
+      stiff: false,
     };
     if (kind === 'boss') z.hp = ZOMBIES.boss.hp + this.level * 12;
     z.maxHp = z.hp;
@@ -1428,6 +1513,19 @@ export class Game {
           continue;
         }
       }
+      if (z.state === 'digging') {
+        const before = z.stateTime;
+        z.stateTime -= dt;
+        z.vx = z.vy = 0;
+        if (before > DIG_TIME && z.stateTime <= DIG_TIME)
+          this.events.push({ type: 'dig', x: z.x, y: z.y });
+        if (z.stateTime <= 0) {
+          z.state = 'normal';
+          // Hráč, ktorý stojí hneď vedľa, má chvíľu ujsť.
+          z.cooldown = 0.6;
+        }
+        continue;
+      }
       if (z.state === 'lying' || z.state === 'rising') {
         this.updateLurker(z, dt);
         if (this.respawn > 0 || this.over) return;
@@ -1450,7 +1548,7 @@ export class Game {
       if (!z.aware && sees && dist < this.noticeRange(z, dist)) z.aware = true;
       let ax = 0;
       let ay = 0;
-      let speed = def.speed;
+      let speed = def.speed * (z.stiff ? STIFF_SPEED : 1);
       z.timer -= dt;
 
       if (z.kind === 'boss' && z.state !== 'normal') {
@@ -1733,7 +1831,7 @@ export class Game {
     for (const alarm of this.alarms) {
       alarm.t -= dt;
       for (const z of this.hash.near(alarm.x, alarm.y, ALARM_RANGE, this.nearby)) {
-        if (z.kind === 'boss' || z.state === 'lying' || z.state === 'rising') continue;
+        if (z.kind === 'boss' || ['lying', 'rising', 'digging'].includes(z.state)) continue;
         z.lure = { x: alarm.x, y: alarm.y };
         z.lureTime = 0.6;
       }

@@ -569,6 +569,24 @@ export class Sound {
           if (vol > 0.01) this.burst(0.05, 700, vol, 5);
           break;
         }
+        case 'dig': {
+          // Zem duní a praská, hlina sa sype.
+          const out = this.from(e.x - listener.x, e.y - listener.y, 260, 1.4);
+          if (!out) break;
+          const t = this.ctx.currentTime;
+          this.hiss(out, t, 0.7, 75, 1.2, 1.4);
+          for (let i = 0; i < 9; i++)
+            this.hiss(
+              out,
+              t + i * 0.17 + Math.random() * 0.1,
+              0.16,
+              500 + Math.random() * 900,
+              1,
+              0.35,
+            );
+          this.growl('walker', e.x - listener.x, e.y - listener.y, 0.9);
+          break;
+        }
         case 'lurkerRise':
           // Chrčivý výkrik zozadu.
           this.tone('sawtooth', 320, 110, 0.55, 0.32);

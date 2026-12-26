@@ -14,6 +14,7 @@ import {
   FLASHLIGHT_SPREAD,
   FOCUS_RANGE,
   FOCUS_SPREAD,
+  DIG_TIME,
   type Game,
   type GameEvent,
   type ZombieKind,
@@ -27,7 +28,9 @@ import {
   C,
   PX,
   drawBlood,
+  drawClod,
   drawCorpse,
+  drawMound,
   drawCrawler,
   drawDot,
   drawGib,
@@ -148,6 +151,8 @@ export class Renderer implements View {
     player: new Map<string, Texture>(),
     zombie: new Map<string, Texture>(),
     corpse: new Map<ZombieKind, Texture>(),
+    clod: Texture.EMPTY,
+    mound: Texture.EMPTY,
     blood: [] as Texture[],
     pickup: new Map<string, Texture>(),
     drop: Texture.EMPTY,
@@ -355,6 +360,10 @@ export class Renderer implements View {
     );
     this.effects.addChild(this.tracerGfx);
     this.app.stage.addChild(this.world);
+    this.tex.clod = texture(drawClod());
+    this.tex.mound = texture(drawMound());
+    for (const grave of this.game.graves)
+      for (const at of grave.done ? grave.spots : grave.spots.slice(0, 1)) this.heap(at.x, at.y);
     this.resize();
     this.app.renderer.on('resize', () => this.resize());
     this.cam = { x: this.game.player.x, y: this.game.player.y };
@@ -575,6 +584,11 @@ export class Renderer implements View {
         case 'lurkerRise':
           this.shake = Math.max(this.shake, 2);
           break;
+        case 'dig':
+          this.heap(e.x, e.y);
+          this.shake = Math.max(this.shake, 1.5);
+          this.clods(e.x, e.y, 12);
+          break;
         case 'grab':
           this.shake = Math.max(this.shake, 4);
           break;
@@ -665,6 +679,21 @@ export class Renderer implements View {
     sprite.rotation = rotation;
     this.effects.addChild(sprite);
     this.particles.push({ sprite, vx, vy, life, age: 0, stain, friction, spin });
+  }
+
+  /** Rozhrabaná zem; natočenie závisí od miesta, takže druhé otlačenie nič nezmení. */
+  private heap(x: number, y: number): void {
+    this.stampDecal(this.tex.mound, x, y, x * 0.7 + y * 1.3);
+  }
+
+  /** Hrudy hliny odletujúce od miesta, kde sa niekto vyhrabáva. */
+  private clods(x: number, y: number, count: number): void {
+    for (let i = 0; i < count; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const v = 20 + Math.random() * 40;
+      const [vx, vy] = [Math.cos(a) * v, Math.sin(a) * v];
+      this.particle(this.tex.clod, x, y, vx, vy, 0.4 + Math.random() * 0.3, true, 5);
+    }
   }
 
   /** Trvalá stopa na zemi (krv, mŕtvola, nábojnica). */
@@ -843,6 +872,18 @@ export class Renderer implements View {
       sprite.position.set(Math.round(z.x), Math.round(z.y));
       sprite.rotation = z.angle + (z.stagger > 0 ? 0.3 : 0);
       sprite.scale.set(1);
+      sprite.visible = true;
+      if (z.state === 'digging') {
+        // Vyhrabáva sa: z tmavej hliny sa dvíha a rastie.
+        const out = Math.max(0, 1 - z.stateTime / DIG_TIME);
+        const light = Math.round(70 + 185 * out);
+        sprite.visible = out > 0;
+        sprite.scale.set(0.5 + 0.5 * out);
+        sprite.rotation = z.angle + Math.sin(game.time * 14 + z.id) * 0.25 * (1 - out);
+        sprite.tint = (light << 16) | (light << 8) | light;
+        if (out > 0 && Math.random() < dt * 12) this.clods(z.x, z.y, 1);
+        continue;
+      }
       if (z.state === 'lying') {
         // Falošný mŕtvy vyzerá ako mŕtvola; pri šklbnutí sa trhne.
         sprite.texture = this.tex.corpse.get(z.kind)!;

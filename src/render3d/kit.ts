@@ -14,6 +14,18 @@ THREE.ShaderChunk.lights_lambert_pars_fragment =
     'saturate( dot( geometryNormal, directLight.direction ) * 0.6 + 0.4 )',
   );
 
+// Svetiel je v scéne stále pätnásť, no na jeden bod dosiahnu dve či tri. Zhasnuté a vzdialené
+// sa preskočia skôr, než sa počíta útlm a dopad.
+THREE.ShaderChunk.lights_fragment_begin = THREE.ShaderChunk.lights_fragment_begin.replace(
+  /pointLight = pointLights\[ i \];([\s\S]*?RE_Direct\([^;]*;)/,
+  `pointLight = pointLights[ i ];
+  directLight.direction = pointLight.position - geometryPosition;
+  if ( pointLight.color.r + pointLight.color.b > 0.0 && ( pointLight.distance == 0.0
+    || dot( directLight.direction, directLight.direction ) < pointLight.distance * pointLight.distance ) ) {
+    $1
+  }`,
+);
+
 /** Farby sú vo vrcholoch, takže celé mesto aj postavy vystačia s dvoma materiálmi. */
 export const LIT = new THREE.MeshLambertMaterial({ vertexColors: true });
 export const GLOW = new THREE.MeshBasicMaterial({ vertexColors: true });

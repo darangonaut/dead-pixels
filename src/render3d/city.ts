@@ -89,7 +89,8 @@ export function buildCity(map: CityMap): City {
           }
         }
       if (!plane.empty) group.add(plane.mesh(ground, false));
-      if (!shell.empty) group.add(shell.mesh(walls));
+      // Svetlo zastaví `blocker`; tisíce ríms a okien by v tieňoch len stáli čas.
+      if (!shell.empty) group.add(shell.mesh(walls, false));
       if (!solid.empty) group.add(solid.mesh());
       if (!lit.empty) group.add(lit.mesh(windows, false));
       if (!blocker.empty) {

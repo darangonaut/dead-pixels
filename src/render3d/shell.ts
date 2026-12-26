@@ -65,6 +65,8 @@ export class Shell {
       const l = Math.hypot(...n) || 1;
       flat = [n[0] / l, n[1] / l, n[2] / l];
     }
+    // Kamera hľadí stále zhora na sever: plochy otočené od nej by sa počítali zbytočne.
+    if ((normals ?? [flat]).every(([, y, z]) => z < -0.75 || y < -0.75)) return this;
     const first = this.skin.length;
     const paint = tone(color);
     points.forEach((p, i) => this.vertex(p, normals?.[i] ?? flat, paint, skin));

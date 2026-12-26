@@ -21,6 +21,7 @@ import {
 import { Tile } from '@/game/map';
 import { visibilityFan } from '@/game/geometry';
 import { WEAPON_ORDER, type WeaponId } from '@/game/weapons';
+import type { View } from './view';
 import { PixelCanvas } from './PixelCanvas';
 import {
   C,
@@ -109,7 +110,7 @@ interface Tracer {
 const DARKNESS = 0.93;
 
 /** PixiJS zobrazenie hry: mesto, postavy, krv, tma so svetlami a efekty. */
-export class Renderer {
+export class Renderer implements View {
   readonly app = new Application();
   private world = new Container();
   private decals!: RenderTexture;

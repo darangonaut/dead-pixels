@@ -28,6 +28,7 @@ import type { WeaponId } from './game/weapons';
 import { drawHero, drawIcon, type IconId } from './render/hero';
 import { Controls } from './input/input';
 import { Renderer } from './render/renderer';
+import type { View } from './render/view';
 import { getLanguage, setLanguage, t, type Language } from './ui/i18n';
 import { drawLogo } from './ui/logo';
 import { TitleScene } from './ui/title';
@@ -127,7 +128,52 @@ const MOD_KEY = {
 
 const sound = new Sound();
 let game: Game | null = null;
-let renderer: Renderer | null = null;
+let renderer: View | null = null;
+
+// --- Vzhľad: pixely alebo 3D (skúška, dá sa prepnúť aj počas hry) ---
+const STYLE_KEY = 'deadpixels.style';
+let solid = true;
+try {
+  solid = localStorage.getItem(STYLE_KEY) !== 'pixel';
+} catch {
+  // úložisko nedostupné
+}
+async function createView(next: Game): Promise<View> {
+  const view = solid
+    ? new (await import('./render3d/renderer3d')).Renderer3D(next)
+    : new Renderer(next);
+  await view.init(host);
+  return view;
+}
+let switching = false;
+async function toggleStyle(): Promise<void> {
+  if (switching) return;
+  switching = true;
+  solid = !solid;
+  try {
+    localStorage.setItem(STYLE_KEY, solid ? '3d' : 'pixel');
+  } catch {
+    // úložisko nedostupné
+  }
+  renderTexts();
+  if (game && renderer) {
+    const current = game;
+    renderer.destroy();
+    renderer = null;
+    host.innerHTML = '';
+    const view = await createView(current);
+    // Hráč medzitým mohol odísť do menu alebo začať inú hru.
+    if (game === current && !renderer) renderer = view;
+    else view.destroy();
+    exposeDebug();
+  }
+  switching = false;
+}
+/** Ladenie a automatické testy: `?debug` sprístupní hru v konzole. */
+function exposeDebug(): void {
+  if (new URLSearchParams(location.search).has('debug'))
+    (window as unknown as { __dp: unknown }).__dp = { game, renderer };
+}
 const controls = new Controls(host, { move: $('#stick-move'), aim: $('#stick-aim') });
 controls.onTouchMode = () => showTouchButtons(!!game);
 grenadeBtn.addEventListener('pointerdown', (e) => {
@@ -175,6 +221,9 @@ function renderTexts(): void {
   $('.resume').textContent = t('resume');
   $('.sound-toggle').textContent = sound.muted ? t('soundOff') : t('soundOn');
   $('.to-menu').textContent = t('toMenu');
+  document
+    .querySelectorAll('.style-toggle')
+    .forEach((b) => (b.textContent = t(solid ? 'styleSolid' : 'stylePixel')));
   $('.paused-hint').textContent = t('pausedHint');
   const touch = window.matchMedia('(pointer: coarse)').matches;
   $('.controls').textContent = touch ? t('controlsTouch') : t('controlsDesktop');
@@ -239,13 +288,10 @@ async function newGame(
   host.innerHTML = '';
   // Slučka začne kresliť až po inicializácii renderera.
   const next = new Game(seed, level, carry, dailyRun?.mod ?? null);
-  const view = new Renderer(next);
-  await view.init(host);
+  const view = await createView(next);
   game = next;
   renderer = view;
-  // Ladenie a automatické testy: `?debug` sprístupní hru v konzole.
-  if (new URLSearchParams(location.search).has('debug'))
-    (window as unknown as { __dp: unknown }).__dp = { game: next, renderer: view };
+  exposeDebug();
   start.hidden = true;
   dailyScreen.hidden = true;
   title.stop();
@@ -574,6 +620,9 @@ function setPaused(next: boolean): void {
 $('.pause-btn').addEventListener('click', () => setPaused(true));
 $('.resume').addEventListener('click', () => setPaused(false));
 $('.sound-toggle').addEventListener('click', toggleSound);
+document
+  .querySelectorAll('.style-toggle')
+  .forEach((b) => b.addEventListener('click', () => void toggleStyle()));
 $('.endless').addEventListener('click', () => {
   if (game) void newGame(game.level + 1, shopCarry ?? game.carry());
 });
@@ -622,6 +671,7 @@ window.addEventListener('keydown', (e) => {
   else if (e.key === 'Enter' && !over.hidden) void newGame();
   else if (e.key === 'Enter' && !done.hidden) $('.next').click();
   if (key === 'm') toggleSound();
+  if (key === 't') void toggleStyle();
 });
 
 // --- HUD ---

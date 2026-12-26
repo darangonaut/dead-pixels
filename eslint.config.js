@@ -18,9 +18,12 @@ export default tseslint.config(
         'error',
         {
           patterns: [
-            { group: ['pixi.js', 'pixi.js/*'], message: 'Logika nesmie importovať PixiJS.' },
             {
-              group: ['@/render/*', '@/ui/*', '@/input/*', '@/audio/*'],
+              group: ['pixi.js', 'pixi.js/*', 'three', 'three/*'],
+              message: 'Logika nesmie importovať grafiku.',
+            },
+            {
+              group: ['@/render/*', '@/render3d/*', '@/ui/*', '@/input/*', '@/audio/*'],
               message: 'Logika nesmie závisieť od vyšších vrstiev.',
             },
           ],

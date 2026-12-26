@@ -1,24 +1,23 @@
 # Dead Pixels
 
-Pixel art zombie strieľačka zhora pre prehliadač, inšpirovaná hrou Dead Nation. Mesto padlo,
-je noc a zostala ti baterka. Kužeľ svetla vrhá tiene od budov a áut, z tmy prichádzajú vlny
-zombie. Hrá sa na počítači aj na mobile.
+Zombie strieľačka zhora pre prehliadač, inšpirovaná hrou Dead Nation. Mesto padlo, je noc
+a zostala ti baterka. Kužeľ svetla vrhá tiene od budov a áut, z tmy prichádzajú vlny zombie.
+Hrá sa na počítači aj na mobile. Mesto je v 3D a obrazovky medzi hraním sú kreslené ako komiks,
+pôvodná pixelová grafika sa dá zapnúť v menu alebo klávesom T.
 
-TypeScript · Vite · PixiJS 8 · Vitest
+TypeScript · Vite · Three.js · PixiJS 8 · Vitest
 
 **Hrať online:** https://darangonaut.github.io/dead-pixels/
 
-![Horda v kuželi baterky](docs/screenshots/action.png)
+![Úvodná obrazovka](docs/screenshots/title.jpg)
 
-| Nemocnica sv. Anny                          | Metro: pľujúce zombie na nástupišti    |
-| ------------------------------------------- | -------------------------------------- |
-| ![Nemocnica](docs/screenshots/hospital.png) | ![Metro](docs/screenshots/metro.png)   |
-| **Boss Mäsiar**                             | **Útek vrtuľníkom (10. úroveň)**       |
-| ![Boss Mäsiar](docs/screenshots/boss.png)   | ![Vrtuľník](docs/screenshots/heli.png) |
-
-| Úvodná obrazovka                                | Mobil (dve dotykové páčky)                    |
-| ----------------------------------------------- | --------------------------------------------- |
-| ![Úvodná obrazovka](docs/screenshots/title.png) | ![Hra na mobile](docs/screenshots/mobile.png) |
+| Horda v kuželi baterky                | Nemocnica sv. Anny                            |
+| ------------------------------------- | --------------------------------------------- |
+| ![Horda](docs/screenshots/action.jpg) | ![Nemocnica](docs/screenshots/hospital.jpg)   |
+| **Metro**                             | **Obchod medzi úrovňami**                     |
+| ![Metro](docs/screenshots/metro.jpg)  | ![Obchod](docs/screenshots/shop.jpg)          |
+| **Útek vrtuľníkom (10. úroveň)**      | **Mobil (dve dotykové páčky)**                |
+| ![Výhra](docs/screenshots/heli.jpg)   | ![Hra na mobile](docs/screenshots/mobile.jpg) |
 
 ## Spustenie
 
@@ -43,6 +42,7 @@ Nasadenie na GitHub Pages: `npm run deploy:pages` (vetva `gh-pages`).
 | Oslepiť  | V / stredné tlačidlo    | tlačidlo ✦                 |
 | Zvuk     | M                       | tlačidlo ♪                 |
 | Pauza    | Esc / P                 | tlačidlo ❚❚                |
+| Grafika  | T (3D / pixely)         | v menu a v pauze           |
 
 ## Hra
 
@@ -57,10 +57,8 @@ Nasadenie na GitHub Pages: `npm run deploy:pages` (vetva `gh-pages`).
   Granáty (G / pravé tlačidlo, na mobile 💣) a červené výbušné sudy — výbuch zraní hordu
   a reťazovo odpáli ďalšie sudy.
 - Obchod po každej úrovni: za peniaze zo zombie a z úsekov kúpiš zbrane, náboje, granáty,
-  batérie a vylepšenia (sila zbraní, baterka, vesta, topánky). Vľavo stojí hrdina celý
-  spredu a výbava je na ňom vidieť — vesta a prilba, bežecké topánky, nábojový pás, väčšia
-  baterka s ukazovateľom batérie, zbraň v ruke a ďalšie na chrbte, granáty na opasku.
-  Prejdením na položku uvidíš náhľad, ako sa zmení, aj o koľko stúpnu jeho parametre.
+  batérie a vylepšenia (sila zbraní, baterka, vesta, topánky). Vľavo stojí hrdina, kúpenú vestu má
+  na sebe. Prejdením na položku uvidíš náhľad, ako sa zmení, aj o koľko stúpnu jeho parametre.
 - Postup sa ukladá na začiatku každej úrovne — na úvodnej obrazovke **Pokračovať**.
 - Dynamická hudba: pokojný ambient, pri horde bicie, pri bossovi ešte rýchlejšie.
 - Štvrte: úrovne 1–3 centrum mesta, 4–6 nemocnica (oddelenia, hala, chodby, sanitky),
@@ -109,6 +107,7 @@ s férovým varovaním:
   s baterkou na nej: kto sa jej otočí chrbtom, toho schmatne zozadu. Výstrel ju prebudí hneď.
 - **Výpadok prúdu** — lampy zablikajú a zhasnú, z tmy sa ozve krik, brány sa zabuchnú
   a príde horda. Svieti len baterka, kým úsek nevyčistíš a prúd sa nevráti.
+- **Zombie zo zeme** — z rozhrabanej zeme sa pri tebe pomaly vyhrabe niekoľko zombie naraz.
 - **Alarm auta** — zásah auta (výstrel, granát, sud) roztrúbi alarm: auto bliká, zbiehajú sa
   zombie z okolia a idú k nemu. Dá sa to využiť aj ako návnada na odlákanie hordy.
 - **Preživší v okne** — osvetlené okno a niekto, kto volá o pomoc. Väčšinou ti hodí lekárničku
@@ -120,5 +119,6 @@ s férovým varovaním:
 bez grafiky a dá sa testovať vo Vitest. `?debug` sprístupní hru v konzole (`window.__dp`).
 
 Štruktúra: `src/game/` (mapa, kolízie, viditeľnosť, cesty hordy, zbrane, vlny), `src/render/`
-(PixiJS, pixel art kreslený v kóde, tma so svetlami), `src/input/` (myš, klávesnica, dotykové
+(PixiJS, pixel art kreslený v kóde, tma so svetlami), `src/render3d/`
+(Three.js, mesto a postavy modelované v kóde, kreslené obrazovky), `src/input/` (myš, klávesnica, dotykové
 páčky), `src/audio/` (zvuky z Web Audio), `src/ui/` (texty, logo).

@@ -1,8 +1,8 @@
 # Dead Pixels
 
 - `src/game/` je čistá logika bez PixiJS a DOM (vynútené ESLintom) — testy vo `tests/`.
-- Pixel art sa kreslí v kóde (`src/render/sprites.ts`, `PixelCanvas`), žiadne obrázky.
-- Vetva `lowpoly`: skúšobné 3D zobrazenie v `src/render3d/` (Three.js) popri pixelovom. Obe spĺňajú `View`
+- Pixel art sa kreslí v kóde (`src/render/sprites.ts`, `PixelCanvas`), bez obrázkov.
+- Predvolené je 3D zobrazenie v `src/render3d/` (Three.js), pixelové ostáva popri ňom. Obe spĺňajú `View`
   z `src/render/view.ts`, prepína sa v menu, v pauze alebo klávesom T. Modely sú len z tvarov v kóde: mesto skladá
   `kit.ts`, postavy modeluje `body.ts` z kapsúl (`Blob`) a ohýba ich kostra vo `figures.ts`.
   Mesto: `city.ts` prejde políčka, domy stavia `buildings.ts` (steny `shell.ts`), zem `ground.ts`, povrchy kreslí shader
@@ -25,4 +25,5 @@
 - Texty rozhrania len cez `t()` z `src/ui/i18n.ts` (slovenčina a angličtina).
 - Primárne pre počítač (myš + klávesnica): novinky ladiť a overovať na PC. Mobilné ovládanie
   zostáva, ale ďalej sa neladí ani netestuje.
+- Verejná hra: https://darangonaut.github.io/dead-pixels/ (`npm run deploy:pages`, vetva `gh-pages`).
 - Overenie: `npm run typecheck && npm run lint && npm test`.

@@ -7,7 +7,7 @@ import { type Figure, helicopter, hero, MOODS, warmUp, zombie } from './figures'
 import { Fire } from './fire';
 import { goods, weapon } from './gear';
 import { BLOOD, Gore, POOL } from './gore';
-import { Kit, LIT, splat } from './kit';
+import { GLOW, Kit, LIT, shade, splat } from './kit';
 
 const FOV = 40;
 /** Po tomto čase bez pohybu myši baterka blúdi sama (s). */
@@ -355,6 +355,7 @@ class Hideout implements Set3D {
   private readonly plain = hero(WEAPON_ORDER);
   private armoured: ReturnType<typeof hero> | null = null;
   private readonly bulb = new THREE.PointLight(0xffe0bc, 15, 14, 1.3);
+  private readonly lantern = lamp(0xff9440, 3, 6, [0, 0, 0]);
   private readonly fill = new THREE.PointLight(0xb8c4d8, 5, 5, 1.2);
   private readonly cord = new THREE.Group();
   private readonly torch = new THREE.SpotLight(0xffe2ae, 0, 9, 0.42, 0.7, 1);
@@ -406,46 +407,171 @@ class Hideout implements Set3D {
     this.passer.mood(new THREE.MeshBasicMaterial({ color: 0x05070a }));
 
     const kit = new Kit();
+    type Turn = [number, number, number];
+    const plank = (
+      color: number,
+      w: number,
+      h: number,
+      d: number,
+      x: number,
+      y: number,
+      z: number,
+      turn?: Turn,
+    ) => kit.soft(color, w, h, d, x, y, z, 0.014, turn);
+    /** Debna: doskové boky a zosilnené rohy. */
+    const crate = (
+      color: number,
+      w: number,
+      h: number,
+      d: number,
+      x: number,
+      y: number,
+      z: number,
+    ) => {
+      plank(color, w, h, d, x, y, z);
+      const rows = Math.max(2, Math.round(h / 0.13));
+      for (let i = 0; i < rows; i++)
+        plank(
+          shade(color, 0.85 + rand(i + x * 9) * 0.4),
+          w + 0.02,
+          h / rows - 0.014,
+          0.02,
+          x,
+          y + (i * h) / rows + 0.007,
+          z + d / 2,
+        );
+      for (const side of [-1, 1])
+        plank(shade(color, 0.7), 0.06, h, 0.03, x + side * (w / 2 - 0.03), y, z + d / 2 + 0.016);
+    };
     // Dosky cez okno, stôl s náradím, police a plechové dvere.
     [
       [0.12, 0.1],
       [0.62, -0.07],
       [1.02, 0.16],
-    ].forEach(([y, lean]) =>
-      kit.box(0x6a4c33, 1.75, 0.2, 0.05, -1.75, 1.1 + y!, -2.24, [0, 0, lean!]),
-    );
-    kit.box(0x5b4430, 2.7, 0.08, 0.85, 0.72, 0.86, -1.75);
+    ].forEach(([y, lean]) => {
+      plank(0x6a4c33, 1.75, 0.2, 0.05, -1.75, 1.1 + y!, -2.24, [0, 0, lean!]);
+      for (const side of [-1, 1])
+        kit.add(
+          new THREE.SphereGeometry(0.014, 8, 6),
+          0x2b2a2a,
+          -1.75 + side * 0.76,
+          1.2 + y! + side * lean! * 0.76,
+          -2.21,
+        );
+    });
+    // Stôl z dosák, medzi nimi škáry.
+    for (let i = 0; i < 4; i++)
+      plank(0x5b4430, 2.7 + rand(i) * 0.06, 0.06, 0.2, 0.72, 0.88, -2.07 + i * 0.212);
+    plank(0x4a3622, 2.5, 0.1, 0.04, 0.72, 0.77, -1.36);
     for (const x of [-0.5, 1.95])
-      for (const z of [-2.05, -1.45]) kit.box(0x46331f, 0.09, 0.86, 0.09, x, 0, z);
-    kit.box(0x46331f, 2.4, 0.05, 0.7, 0.72, 0.28, -1.75);
-    for (const [x, w, h] of [
-      [0.1, 0.5, 0.34],
-      [0.8, 0.62, 0.26],
-      [1.5, 0.4, 0.42],
-    ] as const)
-      kit.box(0x3f4433, w, h, 0.45, x, 0.33, -1.75);
-    for (const y of [1.75, 2.3]) kit.box(0x5b4430, 2.3, 0.05, 0.32, 0.85, y, -2.12);
+      for (const z of [-2.05, -1.45]) plank(0x46331f, 0.1, 0.88, 0.1, x, 0, z);
+    plank(0x46331f, 2.4, 0.05, 0.7, 0.72, 0.28, -1.75);
+    crate(0x3f4433, 0.5, 0.34, 0.45, 0.1, 0.33, -1.75);
+    crate(0x4a3a28, 0.62, 0.26, 0.45, 0.8, 0.33, -1.75);
+    crate(0x3f4433, 0.4, 0.42, 0.45, 1.5, 0.33, -1.75);
+    for (const y of [1.75, 2.3]) {
+      plank(0x5b4430, 2.3, 0.05, 0.32, 0.85, y, -2.12);
+      for (const x of [-0.05, 1.75])
+        kit.tube(0x2c2d30, 0.012, 0.3, x, y - 0.24, -2.14, 8, 0.012, [0.75, 0, 0]);
+    }
+    // Plechovky s viečkami, fľaše a zaváraniny.
     for (let i = 0; i < 11; i++) {
       const y = i < 6 ? 1.8 : 2.35;
-      const h = 0.13 + rand(i + 3) * 0.17;
-      kit.tube(
-        [0x6c675c, 0x59331f, 0x3d4d47][i % 3]!,
-        0.055 + rand(i) * 0.035,
-        h,
-        -0.1 + (i % 6) * 0.36 + rand(i + 9) * 0.08,
-        y,
-        -2.12,
-        14,
-      );
+      const high = 0.13 + rand(i + 3) * 0.17;
+      const x = -0.1 + (i % 6) * 0.36 + rand(i + 9) * 0.08;
+      const radius = 0.05 + rand(i) * 0.035;
+      const color = [0x6c675c, 0x59331f, 0x3d4d47][i % 3]!;
+      kit.tube(color, radius, high, x, y, -2.12, 18);
+      if (i % 3 === 2) {
+        kit.tube(color, radius, 0.05, x, y + high, -2.12, 18, 0.018);
+        kit.tube(color, 0.018, 0.07, x, y + high + 0.05, -2.12, 12);
+      } else kit.tube(0x8a867c, radius + 0.004, 0.014, x, y + high - 0.004, -2.12, 18);
     }
-    kit.box(0x2c2f33, 1.7, 3, 0.1, -4, 0, -2.25);
-    for (let y = 0.2; y < 2.9; y += 0.3) kit.box(0x3b3f45, 1.6, 0.05, 0.05, -4, y, -2.18);
-    kit.add(new THREE.CylinderGeometry(0.33, 0.33, 0.95, 20), 0x3d2a20, 2.75, 0.475, -1.6);
-    for (const [x, z, w] of [
-      [-3, -1.6, 0.8],
-      [-2.7, -1.75, 0.5],
+    // Plechové dvere so závorou.
+    kit.soft(0x2c2f33, 1.7, 3, 0.1, -4, 0, -2.25, 0.03);
+    for (let y = 0.2; y < 2.9; y += 0.3) kit.soft(0x3b3f45, 1.6, 0.05, 0.05, -4, y, -2.18, 0.02);
+    plank(0x5b4430, 1.95, 0.16, 0.09, -4, 1.3, -2.12, [0, 0, 0.03]);
+    crate(0x574431, 0.8, 0.56, 0.6, -3, 0, -1.6);
+    crate(0x4d3b29, 0.5, 0.35, 0.45, -2.75, 0.56, -1.7);
+    // Vpravo, za ponukou: sud, posteľ s dekou, skriňa, kanister a rúry pod stropom.
+    kit.tube(0x3d2a20, 0.33, 0.95, 2.75, 0, -1.6, 28);
+    for (const y of [0.03, 0.32, 0.63, 0.93])
+      kit.add(
+        new THREE.TorusGeometry(0.335, 0.016, 6, 28).rotateX(Math.PI / 2),
+        0x2a1c15,
+        2.75,
+        y,
+        -1.6,
+      );
+    for (const x of [3.35, 5.35])
+      for (const z of [-2.05, -1.15]) kit.tube(0x33363a, 0.025, x < 4 ? 0.85 : 0.6, x, 0, z, 10);
+    kit.soft(0x5a5a52, 2.05, 0.18, 0.95, 4.35, 0.36, -1.6, 0.08);
+    kit.soft(0x43503f, 1.35, 0.1, 1.02, 4.7, 0.49, -1.58, 0.05);
+    kit.soft(0x43503f, 1.3, 0.42, 0.04, 4.7, 0.14, -1.09, 0.02, [0.06, 0, 0]);
+    kit.soft(0x86806f, 0.42, 0.15, 0.62, 3.62, 0.52, -1.6, 0.07, [0, 0, 0.1]);
+    kit.soft(0x3c4248, 0.95, 2.05, 0.42, 6.1, 0, -2.05, 0.03);
+    for (const x of [5.86, 6.34]) {
+      kit.soft(0x454c53, 0.44, 1.92, 0.03, x, 0.06, -1.83, 0.015);
+      for (const y of [1.6, 1.68, 1.76]) kit.soft(0x1b1e21, 0.26, 0.02, 0.02, x, y, -1.815, 0.008);
+    }
+    kit.soft(0x5a2119, 0.34, 0.42, 0.17, 2.5, 0, -0.75, 0.04, [0, 0.4, 0]);
+    kit.tube(0x2a1210, 0.03, 0.08, 2.4, 0.41, -0.71, 12);
+    for (const [y, radius] of [
+      [3.1, 0.06],
+      [2.88, 0.035],
     ] as const)
-      kit.box(0x574431, w, w * 0.7, 0.6, x, w > 0.6 ? 0 : 0.56, z);
+      kit.add(
+        new THREE.CylinderGeometry(radius, radius, 9, 14).rotateZ(Math.PI / 2),
+        0x3a3230,
+        4.2,
+        y,
+        -2.15,
+      );
+    // Mapa s vyznačenou cestou a rádio, ktoré ešte svieti.
+    kit.soft(0x8a7f66, 1.25, 0.85, 0.01, 3.9, 1.5, -2.265, 0.004, [0, 0, -0.03]);
+    for (let i = 0; i < 9; i++)
+      kit.soft(
+        i % 3 ? 0x5c5442 : 0x7a1a16,
+        0.16 + rand(i + 31) * 0.4,
+        0.012,
+        0.006,
+        3.5 + rand(i + 5) * 0.75,
+        1.6 + rand(i + 17) * 0.62,
+        -2.255,
+        0.003,
+        [0, 0, rand(i + 23) * 3],
+      );
+    crate(0x4d3b29, 0.6, 0.5, 0.5, 5.35, 0, -0.75);
+    kit.soft(0x23262a, 0.42, 0.24, 0.16, 5.35, 0.5, -0.75, 0.03);
+    kit.tube(0x5a5a5c, 0.005, 0.5, 5.52, 0.72, -0.78, 6, 0.003, [0, 0, -0.3]);
+    // Petrolejka na zemi: ukáže aspoň obrysy vecí pod ponukou.
+    kit.tube(0x3a2c1c, 0.075, 0.07, 3.3, 0, -0.55, 18);
+    kit.tube(0x3a2c1c, 0.05, 0.05, 3.3, 0.23, -0.55, 18, 0.03);
+    for (const a of [0, 1.57, 3.14, 4.71])
+      kit.tube(
+        0x3a2c1c,
+        0.006,
+        0.18,
+        3.3 + Math.cos(a) * 0.055,
+        0.06,
+        -0.55 + Math.sin(a) * 0.055,
+        6,
+      );
+    kit.add(new THREE.TorusGeometry(0.075, 0.005, 6, 20), 0x3a2c1c, 3.3, 0.27, -0.55);
+    room.add(
+      new Kit(true).soft(0xc06a1c, 0.09, 0.03, 0.01, 5.28, 0.62, -0.667, 0.004).mesh(GLOW, false),
+      new Kit(true)
+        .add(
+          new THREE.SphereGeometry(1, 14, 10).scale(0.03, 0.06, 0.03),
+          0xffa040,
+          3.3,
+          0.14,
+          -0.55,
+        )
+        .mesh(GLOW, false),
+      this.lantern,
+    );
+    this.lantern.position.set(3.3, 0.35, -0.4);
     // Čiary na stene, koľko nocí prešlo.
     for (let i = 0; i < 13; i++)
       kit.box(
@@ -532,6 +658,7 @@ class Hideout implements Set3D {
     this.cord.rotation.set(Math.sin(time * 0.9) * 0.05, 0, swing);
     const dim = Math.sin(time * 0.9) + Math.sin(time * 5.1) > 1.9 ? 0.35 : 1;
     this.bulb.intensity = 10 * dim;
+    this.lantern.intensity = 3 + Math.sin(time * 9) * 0.25 + Math.sin(time * 23) * 0.2;
 
     const { figure } = this.player;
     figure.root.position.x = this.plain.figure.root.position.x;
@@ -669,6 +796,84 @@ class Fallen implements Set3D {
   }
 }
 
+/** Dom na obzore: odstúpené poschodia, komíny a vodojemy na streche, niektoré rozbité. */
+function skyscraper(kit: Kit, lit: Kit, i: number): void {
+  const n = (k: number) => rand(i * 7.3 + k * 31.7);
+  const z = -14 - n(1) * 50;
+  const x = (n(2) - 0.5) * 92;
+  const [w, d] = [2 + n(3) ** 2 * 5, 2.4 + n(4) * 3];
+  // Blízke domy ostanú nízke, nech nezakryjú svitanie.
+  const high = 2 + n(5) * 6 + (n(6) > 0.85 && z < -24 ? 5 + n(7) * 4 : 0);
+  const color = [0x2c2a2e, 0x322b2a, 0x262a30][i % 3]!;
+  const dark = shade(color, 0.8);
+  const base = -10;
+  const top = base + high;
+  kit.soft(color, w, high, d, x, base, z, 0.05);
+  kit.soft(dark, w + 0.16, 0.16, d + 0.16, x, top - 0.06, z, 0.05);
+  // Zvislé rebrá a pásy okien rozbijú holú stenu.
+  for (let k = 0; k <= Math.floor(w / 0.9); k++)
+    kit.box(dark, 0.09, high - 0.3, 0.08, x - w / 2 + 0.15 + k * 0.9, base, z + d / 2 + 0.02);
+  for (let y = top - 0.8; y > Math.max(base + 1, top - 6); y -= 0.75) {
+    kit.box(shade(color, 0.5), w - 0.35, 0.36, 0.05, x, y, z + d / 2);
+    if (n(y * 3 + 11) > 0.84)
+      lit.box(
+        n(y) > 0.5 ? 0x9a5a1e : 0x6a5a34,
+        0.24,
+        0.3,
+        0.06,
+        x + (n(y * 5) - 0.5) * (w - 0.8),
+        y + 0.03,
+        z + d / 2 + 0.01,
+      );
+  }
+  const spot = (k: number) => x + (n(k) - 0.5) * w * 0.65;
+  const kind = Math.floor(n(8) * 5);
+  if (kind === 0) {
+    // Ustúpené vrchné poschodia a stožiar.
+    kit.soft(color, w * 0.66, 1.3, d * 0.66, x, top, z, 0.05);
+    kit.soft(dark, w * 0.38, 1, d * 0.4, x, top + 1.3, z, 0.05);
+    kit.tube(dark, 0.045, 2.6, x, top + 2.3, z, 6, 0.012);
+  } else if (kind === 1) {
+    // Vodojem na nohách.
+    const at = spot(9);
+    for (const s of [-1, 1]) kit.tube(dark, 0.04, 0.8, at + s * 0.3, top, z + 0.2, 6);
+    kit.tube(0x332822, 0.45, 0.85, at, top + 0.7, z, 14);
+    kit.tube(dark, 0.5, 0.35, at, top + 1.55, z, 14, 0.03);
+  } else if (kind === 2) {
+    // Sedlová strecha s komínmi.
+    kit.add(
+      new THREE.CylinderGeometry(0.02, 0.72, 0.9, 4, 1)
+        .rotateY(Math.PI / 4)
+        .scale(w * 0.98, 1, d * 0.98),
+      dark,
+      x,
+      top + 0.5,
+      z,
+    );
+    for (const k of [10, 11]) {
+      kit.soft(0x3a2a25, 0.3, 1.3, 0.3, spot(k), top, z + d * 0.2, 0.04);
+      kit.soft(dark, 0.38, 0.09, 0.38, spot(k), top + 1.28, z + d * 0.2, 0.03);
+    }
+  } else if (kind === 3) {
+    // Zrútený roh: schody z múrov a trčiace prúty.
+    for (let k = 0; k < 5; k++) {
+      const h = 0.3 + n(k + 12) * (1.7 - k * 0.28);
+      const at = x - w / 2 + (k + 0.5) * (w / 5);
+      kit.soft(color, w / 5 + 0.03, h, d * 0.5, at, top, z, 0.04, [0, 0, (n(k + 20) - 0.5) * 0.12]);
+      if (n(k + 26) > 0.4)
+        kit.tube(0x1d1a1a, 0.018, 0.7, at, top + h - 0.1, z, 5, 0.012, [0, 0, n(k + 30) - 0.5]);
+    }
+  } else {
+    // Strojovňa, vetranie a antény.
+    kit.soft(dark, 1, 0.75, 1, spot(13), top, z, 0.06);
+    kit.tube(dark, 0.22, 0.45, spot(14), top, z + 0.4, 12);
+    for (const k of [15, 16]) {
+      kit.tube(dark, 0.022, 1.2 + n(k) * 1.4, spot(k), top, z, 5);
+      kit.box(dark, 0.5, 0.025, 0.025, spot(k), top + 1.05, z);
+    }
+  }
+}
+
 /** Výhra: vrtuľník odlieta nad mesto, za ktorým začína svitať. */
 class Dawn implements Set3D {
   readonly scene = new THREE.Scene();
@@ -705,17 +910,34 @@ class Dawn implements Set3D {
 
     const kit = new Kit();
     const lit = new Kit(true);
-    for (let i = 0; i < 80; i++) {
-      const z = -14 - rand(i + 7) * 50;
-      const x = (rand(i + 60) - 0.5) * 90;
-      const high = 2 + rand(i + 130) * 7 + (rand(i + 200) > 0.88 ? 7 : 0);
-      const wide = 3 + rand(i + 260) * 4;
-      kit.soft(0x2c2a2e, wide, high, wide, x, -9, z, 0.15);
-      if (rand(i + 5) > 0.5) kit.tube(0x26262a, 0.05, 2.2, x + 0.6, high - 9, z, 6);
-      if (rand(i + 90) > 0.7) kit.soft(0x2a282a, 1.1, 1, 1.1, x - 0.7, high - 9.05, z, 0.1);
-      if (rand(i + 33) > 0.86)
-        lit.soft(0x9a5a1e, 0.35, 0.5, 0.05, x, high - 11, z + wide / 2 + 0.03, 0.02);
-    }
+    for (let i = 0; i < 95; i++) skyscraper(kit, lit, i);
+    // Žeriav nad rozostavaným domom.
+    const [cx, cz] = [-7.5, -27];
+    for (const [dx, dz] of [
+      [-0.3, -0.3],
+      [0.3, -0.3],
+      [-0.3, 0.3],
+      [0.3, 0.3],
+    ] as const)
+      kit.tube(0x2a2422, 0.05, 15, cx + dx, -10, cz + dz, 6);
+    for (let y = 0; y < 14; y++)
+      kit.tube(0x2a2422, 0.03, 1.15, cx, -9.8 + y, cz + 0.3, 5, 0.03, [0, 0, y % 2 ? 0.6 : -0.6]);
+    const beamAt = (y: number, long: number, x: number) =>
+      kit.add(
+        new THREE.CylinderGeometry(0.045, 0.045, long, 6).rotateZ(Math.PI / 2),
+        0x2a2422,
+        cx + x,
+        y,
+        cz,
+      );
+    beamAt(5, 14, 4.4);
+    beamAt(5.6, 11, 3);
+    for (let i = 0; i < 12; i++)
+      kit.tube(0x2a2422, 0.025, 0.8, cx - 2 + i, 4.9, cz, 5, 0.025, [0, 0, i % 2 ? 0.7 : -0.7]);
+    kit.tube(0x2a2422, 0.04, 1.8, cx, 5, cz, 6);
+    kit.soft(0x25211f, 1.3, 0.9, 0.8, cx - 2.3, 4.5, cz, 0.06);
+    kit.tube(0x1c1a1a, 0.018, 4.5, cx + 8, 0.5, cz, 5);
+    kit.soft(0x25211f, 1.6, 0.14, 0.14, cx + 8, 0.4, cz, 0.05, [0, 0, 0.12]);
     scene.add(kit.mesh(LIT, false), lit.mesh(undefined, false));
     this.heli.group.add(this.lead, this.lead.target, this.cone, this.blink);
     this.lead.position.set(1.4, 0.9, 0);
@@ -764,7 +986,7 @@ class Dawn implements Set3D {
 export class Stage {
   readonly camera = new THREE.PerspectiveCamera(FOV, 1, 0.05, 90);
   readonly pointer = { x: 0, y: 0, fresh: false };
-  private readonly gl = new THREE.WebGLRenderer({ antialias: true });
+  private readonly gl = new THREE.WebGLRenderer({ antialias: true, alpha: true });
   private readonly icons = new Map<string, HTMLCanvasElement>();
   private street: Street | null = null;
   private hideout: Hideout | null = null;
@@ -887,7 +1109,7 @@ export class Stage {
       const old = this.gl.getSize(new THREE.Vector2());
       this.gl.setPixelRatio(1);
       this.gl.setSize(size, size, false);
-      this.gl.setClearColor(0x15161a);
+      this.gl.setClearColor(0x000000, 0);
       this.gl.render(scene, camera);
       shot = document.createElement('canvas');
       shot.width = shot.height = size;

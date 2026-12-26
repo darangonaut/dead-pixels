@@ -193,8 +193,8 @@ body.solid {
   pointer-events: none;
   content: '';
   background:
-    linear-gradient(270deg, rgb(3 4 6 / 90%) 34%, transparent 66%),
-    linear-gradient(0deg, rgb(3 4 6 / 80%), transparent 34%),
+    linear-gradient(270deg, rgb(3 4 6 / 58%) 34%, transparent 66%),
+    linear-gradient(0deg, rgb(3 4 6 / 55%), transparent 30%),
     linear-gradient(180deg, rgb(3 4 6 / 66%), transparent 26%);
 }
 
@@ -473,8 +473,6 @@ body.solid {
   height: 38px;
   margin: -8px 0;
   image-rendering: auto;
-  /* Tmavé pozadie ikony v tme zanikne. */
-  mix-blend-mode: screen;
 }
 
 .solid :is(#over, #victory, #daily) > .stage {

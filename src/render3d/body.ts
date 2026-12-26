@@ -17,8 +17,17 @@ export interface Blob {
   cut?: boolean;
 }
 
+/**
+ * Dve vrstvy farby. Kde je `by` kladné, vidno spodnú (koža pod handrou). Hranicu kreslí až
+ * shader, preto je ostrá aj na riedkej sieti.
+ */
+export interface Coat {
+  top: THREE.Color;
+  under: THREE.Color;
+  by: number;
+}
 /** Farba miesta: `h` je poloha pozdĺž kapsuly (0 až 1), `n` šum. */
-export type Painter = (paint: string, p: V3, h: number, n: typeof noise) => THREE.Color;
+export type Painter = (paint: string, p: V3, h: number, n: typeof noise) => Coat;
 
 /** Celočíselné miešanie je oveľa rýchlejšie než sínus, a šum sa počíta milióny ráz. */
 const hash = (x: number, y: number, z: number) => {
@@ -55,7 +64,7 @@ function reach(blob: Blob, x: number, y: number, z: number): [number, number] {
 /**
  * Vymodeluje súvislý povrch z kapsúl (surface nets) aj s farbami, zatienením záhybov
  * a váhami kostí. `rough` je nerovnosť povrchu. Ďalšie farbenia toho istého tvaru uloží
- * ako `color1`, `color2`…, lebo modelovanie je drahé a farby lacné.
+ * ako `color1`, `tear1`…, lebo modelovanie je drahé a farby lacné.
  */
 export function sculpt(
   blobs: readonly Blob[],
@@ -148,7 +157,8 @@ export function sculpt(
 
   const count = positions.length / 3;
   const normals = new Float32Array(count * 3);
-  const coats = painters.map(() => new Float32Array(count * 3));
+  const tops = painters.map(() => new Float32Array(count * 3));
+  const tears = painters.map(() => new Float32Array(count * 4));
   const skinIndex = new Uint16Array(count * 4);
   const skinWeight = new Float32Array(count * 4);
   for (let v = 0; v < count; v++) {
@@ -187,8 +197,15 @@ export function sculpt(
     const blend = other ? Math.max(0, 0.5 - (second - best) / (cell * 1.6)) : 0;
     painters.forEach((painter, i) => {
       const c = painter(paint, p, along, noise);
-      if (blend) c.lerp(painter(other, p, otherAlong, noise), blend);
-      c.multiplyScalar(light).toArray(coats[i]!, v * 3);
+      if (blend) {
+        const next = painter(other, p, otherAlong, noise);
+        c.top.lerp(next.top, blend);
+        c.under.lerp(next.under, blend);
+        c.by += (next.by - c.by) * blend;
+      }
+      c.top.multiplyScalar(light).toArray(tops[i]!, v * 3);
+      c.under.multiplyScalar(light).toArray(tears[i]!, v * 4);
+      tears[i]![v * 4 + 3] = c.by;
     });
 
     const top = [...bones].sort((a, b) => a[1] - b[1]).slice(0, 4);
@@ -219,9 +236,11 @@ export function sculpt(
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   g.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
-  coats.forEach((one, i) =>
-    g.setAttribute(i ? `color${i}` : 'color', new THREE.BufferAttribute(one, 3)),
-  );
+  painters.forEach((_, i) => {
+    const n = i || '';
+    g.setAttribute(`color${n}`, new THREE.BufferAttribute(tops[i]!, 3));
+    g.setAttribute(`tear${n}`, new THREE.BufferAttribute(tears[i]!, 4));
+  });
   g.setAttribute('skinIndex', new THREE.BufferAttribute(skinIndex, 4));
   g.setAttribute('skinWeight', new THREE.BufferAttribute(skinWeight, 4));
   g.setIndex(index);

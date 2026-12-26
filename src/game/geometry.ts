@@ -52,6 +52,19 @@ export function lineOfSight(map: CityMap, a: Vec, b: Vec): boolean {
   return castRay(map, a.x, a.y, dx / dist, dy / dist, dist) >= dist;
 }
 
+/** Prejde kruh s polomerom `r` rovno z A do B? Na rozdiel od dohľadu ho zastavia aj postele a sudy. */
+export function clearWay(map: CityMap, a: Vec, b: Vec, r: number): boolean {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const dist = Math.hypot(dx, dy);
+  if (dist < 1) return true;
+  const ux = dx / dist;
+  const uy = dy / dist;
+  return [-r, r].every(
+    (o) => castRay(map, a.x - uy * o, a.y + ux * o, ux, uy, dist, isSolid) >= dist,
+  );
+}
+
 /** Vytlačí kruh z pevných políčok (posun po osiach, aby sa dalo kĺzať po stenách). */
 export function moveCircle(map: CityMap, pos: Vec, r: number, dx: number, dy: number): void {
   pos.x += dx;

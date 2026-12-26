@@ -1,4 +1,4 @@
-import { createRng, randomInt } from './rng';
+import { createRng, randomInt, shuffle } from './rng';
 
 export const TILE = 16;
 
@@ -247,7 +247,7 @@ export function generateLevel(seed: number, level = 1): CityMap {
   const middle = cells.map((_, i) => i).slice(1, -1);
   const hordes = Math.min(Math.ceil(middle.length / 2), 2 + Math.floor(level / 2));
   let placed = 0;
-  for (const i of [...middle].sort(() => rng() - 0.5)) {
+  for (const i of shuffle(middle, rng)) {
     if (placed >= hordes) break;
     if (encounters[i - 1] === 'horde' || encounters[i + 1] === 'horde') continue;
     encounters[i] = 'horde';
@@ -441,19 +441,22 @@ export function generateLevel(seed: number, level = 1): CityMap {
       }
       case 'warehouse': {
         fill(Tile.Floor);
-        // Regály (rady debien) s uličkami a stĺpy.
+        // Regály (rady debien) s uličkami a stĺpy. Boss je široký: okolo regálov má viac miesta.
+        const arena = room.encounter === 'boss';
+        const edge = arena ? 3 : 2;
         if (rng() < 0.5) {
-          for (let x = x0 + 2; x <= x1 - 2; x += 4)
-            for (let y = y0 + 2; y <= y1 - 2; y++) if (rng() < 0.85) set(x, y, Tile.Crate);
+          for (let x = x0 + edge; x <= x1 - edge; x += 4)
+            for (let y = y0 + edge; y <= y1 - edge; y++) if (rng() < 0.85) set(x, y, Tile.Crate);
         } else {
-          for (let y = y0 + 2; y <= y1 - 2; y += 4)
-            for (let x = x0 + 2; x <= x1 - 2; x++) if (rng() < 0.85) set(x, y, Tile.Crate);
+          for (let y = y0 + edge; y <= y1 - edge; y += 4)
+            for (let x = x0 + edge; x <= x1 - edge; x++) if (rng() < 0.85) set(x, y, Tile.Crate);
         }
-        for (let y = y0 + 1; y <= y1 - 1; y += 6)
-          for (let x = x0 + 1; x <= x1 - 1; x += 7)
-            if (get(x, y) === Tile.Floor) set(x, y, Tile.Pillar);
+        if (!arena)
+          for (let y = y0 + 1; y <= y1 - 1; y += 6)
+            for (let x = x0 + 1; x <= x1 - 1; x += 7)
+              if (get(x, y) === Tile.Floor) set(x, y, Tile.Pillar);
         // Jediná lampa — sklad je tmavý.
-        lamp(center.x, y0 + 1);
+        lamp(arena ? center.x - 5 : center.x, arena ? y0 : y0 + 1);
         break;
       }
       case 'alley':
@@ -607,6 +610,9 @@ export function generateLevel(seed: number, level = 1): CityMap {
     // Kontajnery v uličke nesmú zablokovať cestu: znova vyrezať úzko.
     if (carved) for (const d of doors) carve(d, center, 0);
 
+    // Na prahu sa hráč vracia po smrti, nesmie tam stáť debna ani posteľ.
+    for (const d of doors) if (SOLID.has(get(d.x, d.y))) set(d.x, d.y, floorOf);
+
     // Heliport v poslednom úseku: 4 × 4 v strede, bez prekážok okolo.
     if (room.encounter === 'exit') {
       for (let y = center.y - 3; y <= center.y + 3; y++)
@@ -622,7 +628,15 @@ export function generateLevel(seed: number, level = 1): CityMap {
 
     for (let y = y0; y <= y1; y++)
       for (let x = x0; x <= x1; x++) roomOf[y * width + x] = room.index;
-    const entryTile = room.index === 0 ? center : doors[0]!;
+    // Uprostred vestibulu metra stojí turniket, hráč začne vedľa neho.
+    const free = [0, 1, -1, 2, -2]
+      .flatMap((dy) => [0, 1, -1, 2, -2].map((dx) => ({ x: center.x + dx, y: center.y + dy })))
+      .sort(
+        (a, b) =>
+          Math.hypot(a.x - center.x, a.y - center.y) - Math.hypot(b.x - center.x, b.y - center.y),
+      )
+      .find((at) => !SOLID.has(get(at.x, at.y)));
+    const entryTile = room.index === 0 ? (free ?? center) : doors[0]!;
     room.entry = { x: (entryTile.x + 0.5) * TILE, y: (entryTile.y + 0.5) * TILE };
   }
 
@@ -642,7 +656,7 @@ export function generateLevel(seed: number, level = 1): CityMap {
       const x = randomInt(rng, room.x0, room.x1);
       const y = randomInt(rng, room.y0, room.y1);
       const t = get(x, y);
-      if (PROPS.has(t) || t === Tile.Lamp) continue;
+      if (SOLID.has(t)) continue;
       const wx = (x + 0.5) * TILE;
       const wy = (y + 0.5) * TILE;
       if (Math.hypot(wx - room.entry.x, wy - room.entry.y) < minFromEntry * TILE) continue;
@@ -706,6 +720,11 @@ export function generateLevel(seed: number, level = 1): CityMap {
         const wx = (x + 0.5) * TILE;
         const wy = (y + 0.5) * TILE;
         if (Math.hypot(wx - room.entry.x, wy - room.entry.y) < 4 * TILE) continue;
+        // Sud na zombie by ju vytlačil do steny, pod sudom by ostali zásoby.
+        if (
+          [...room.roamers, ...room.loot].some((o) => Math.hypot(o.x - wx, o.y - wy) < TILE * 1.2)
+        )
+          continue;
         set(x, y, Tile.Barrel, t);
         placedB++;
       }

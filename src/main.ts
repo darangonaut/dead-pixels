@@ -451,11 +451,7 @@ $('.continue').addEventListener('click', () => {
   seed = save.seed;
   start.hidden = true;
   title.stop();
-  $('.done-title').textContent = t('levelDone', { n: save.level - 1 });
-  $('.done-summary').textContent = t('levelSummary', {
-    kills: save.carry.kills,
-    score: save.carry.score,
-  });
+  shopTitle(save.level - 1, save.carry.kills, save.carry.score);
   openShop(save.carry, save.level);
 });
 
@@ -654,6 +650,10 @@ function renderOutfit(preview: ShopItemId | null): void {
   }
 }
 
+function shopTitle(level: number, kills: number, score: number): void {
+  $('.done-title').textContent = t('levelDone', { n: level });
+  $('.done-summary').textContent = t('levelSummary', { kills, score });
+}
 function openShop(carry: Carry, level: number, saved = true): void {
   shopCarry = carry;
   shopLevel = level;
@@ -790,7 +790,12 @@ document
   .querySelectorAll('.style-toggle')
   .forEach((b) => b.addEventListener('click', () => void toggleStyle()));
 $('.endless').addEventListener('click', () => {
-  if (game) void newGame(game.level + 1, shopCarry ?? game.carry());
+  if (!game) return;
+  // Pred nekonečným režimom ešte obchod, inak by peniaze za bossa nemali na čo ísť.
+  victory.hidden = true;
+  stage?.stop();
+  shopTitle(game.level, game.kills, game.score);
+  openShop(game.carry(), game.level + 1);
 });
 for (const button of ['.victory-menu', '.over-menu'])
   $(button).addEventListener('click', () => $<HTMLButtonElement>('.to-menu').click());
@@ -940,7 +945,15 @@ function react(events: GameEvent[], g: Game): void {
       continue;
     }
     if (e.type === 'levelComplete' && e.final) {
-      clearSave();
+      // Z menu sa dá neskôr pokračovať do nekonečného režimu.
+      writeSave({
+        version: 1,
+        seed,
+        level: g.level + 1,
+        carry: g.carry(),
+        savedAt: new Date().toISOString(),
+        shop: true,
+      });
       recordBest(g.score);
       setTimeout(() => {
         $('.victory-stats').textContent = t('victoryStats', { kills: g.kills, score: g.score });
@@ -948,13 +961,10 @@ function react(events: GameEvent[], g: Game): void {
         void backdrop(victory);
         showTouchButtons(false);
         bossBar.hidden = true;
-        // Nekonečný režim pokračuje s výbavou — obchod pred ním.
-        shopCarry = g.carry();
       }, 1200);
     } else if (e.type === 'levelComplete') {
       setTimeout(() => {
-        $('.done-title').textContent = t('levelDone', { n: e.level });
-        $('.done-summary').textContent = t('levelSummary', { kills: g.kills, score: g.score });
+        shopTitle(e.level, g.kills, g.score);
         openShop(g.carry(), g.level + 1);
       }, 900);
     }
@@ -1053,8 +1063,7 @@ if (asked.has('debug') && asked.has('shop')) {
   const save = readSave();
   const level = save?.level ?? 4;
   const carry = save?.carry ?? { ...new Game(1, 3).carry(), cash: 900 };
-  $('.done-title').textContent = t('levelDone', { n: level - 1 });
-  $('.done-summary').textContent = t('levelSummary', { kills: carry.kills, score: carry.score });
+  shopTitle(level - 1, carry.kills, carry.score);
   start.hidden = true;
   title.stop();
   openShop(carry, level, false);

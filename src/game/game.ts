@@ -1,6 +1,6 @@
 import type { DailyMod } from './daily';
-import { FlowField } from './flowfield';
-import { castRay, lineOfSight, moveCircle, type Vec } from './geometry';
+import { FlowField, UNREACHABLE, WideField } from './flowfield';
+import { castRay, clearWay, lineOfSight, moveCircle, type Vec } from './geometry';
 import {
   carHasAlarm,
   carHead,
@@ -15,7 +15,7 @@ import {
   type CityMap,
   type Room,
 } from './map';
-import { createRng } from './rng';
+import { createRng, shuffle } from './rng';
 import { SpatialHash } from './spatial';
 import {
   damageFactor,
@@ -390,6 +390,8 @@ export class Game {
   /** Výbuchy, ktoré prídu o chvíľu (reťaz sudov). */
   private pendingBlasts: { x: number; y: number; t: number }[] = [];
   readonly flow: FlowField;
+  /** Cesty pre bossa, ten sa všade nezmestí. */
+  private readonly wide: WideField;
   score: number;
   kills: number;
   lives: number;
@@ -439,6 +441,7 @@ export class Game {
     this.rng = createRng(seed ^ 0x51ed ^ level);
     this.map = generateLevel(seed, level);
     this.flow = new FlowField(this.map);
+    this.wide = new WideField(this.map, this.flow);
     this.score = carry?.score ?? 0;
     this.kills = carry?.kills ?? 0;
     this.lives = carry?.lives ?? 3;
@@ -503,7 +506,7 @@ export class Game {
     const trap = this.level > 1 && this.surprise() < 0.4;
     const taken = new Set([...this.lurkers.map((l) => l.room), this.outage?.room]);
     // Najprv úseky bez iného prekvapenia (v náhodnom poradí), potom ostatné tiché.
-    const quiet = this.quietRooms().sort(() => this.surprise() - 0.5);
+    const quiet = shuffle(this.quietRooms(), this.surprise);
     const order = [
       ...quiet.filter((r) => !taken.has(r.index)),
       ...quiet.filter((r) => taken.has(r.index)),
@@ -602,7 +605,7 @@ export class Game {
 
   /** Falošní mŕtvi: 1 (od 4. úrovne 2) v tichých úsekoch, kúsok vedľa cesty k bráne von. */
   private planLurkers(): void {
-    const rooms = this.quietRooms().sort(() => this.surprise() - 0.5);
+    const rooms = shuffle(this.quietRooms(), this.surprise);
     const count = Math.min(rooms.length, this.level >= 4 ? 2 : 1);
     for (const room of rooms.slice(0, count)) {
       const out = room.doorOut !== null ? this.map.gates[room.doorOut]! : this.map.exit;
@@ -629,7 +632,7 @@ export class Game {
    */
   private planGraves(rng: () => number): void {
     const taken = new Set([...this.lurkers.map((l) => l.room), this.outage?.room]);
-    const quiet = this.quietRooms().sort(() => rng() - 0.5);
+    const quiet = shuffle(this.quietRooms(), rng);
     const order = [
       ...quiet.filter((r) => !taken.has(r.index)),
       ...quiet.filter((r) => taken.has(r.index)),
@@ -781,8 +784,10 @@ export class Game {
       if (id && p.owned.includes(id)) p.weapon = id;
     }
     if (input.switchWeapon !== null && p.owned.length > 1) {
-      const i = p.owned.indexOf(p.weapon);
-      p.weapon = p.owned[(i + input.switchWeapon + p.owned.length) % p.owned.length]!;
+      // Prázdne zbrane sa preskočia, inak by sa k ďalším nedalo dostať.
+      const loaded = p.owned.filter((id) => id === p.weapon || p.ammo[id] > 0);
+      const i = loaded.indexOf(p.weapon);
+      p.weapon = loaded[(i + input.switchWeapon + loaded.length) % loaded.length]!;
     }
     // Prázdna zbraň: späť na pištoľ.
     if (p.ammo[p.weapon] <= 0) p.weapon = 'pistol';
@@ -1272,7 +1277,7 @@ export class Game {
           : this.mutate(hordeComposition(this.level));
       this.fillHorde(comp);
       if (room.encounter === 'boss') {
-        const at = this.spawnPoint(room) ?? {
+        const at = this.bossPoint(room) ?? {
           x: (room.x0 + room.x1) * 8,
           y: (room.y0 + room.y1) * 8,
         };
@@ -1305,10 +1310,7 @@ export class Game {
     this.hordeQueue = [];
     for (const kind of ['walker', 'runner', 'brute', 'exploder', 'spitter'] as const)
       for (let i = 0; i < comp[kind]; i++) this.hordeQueue.push(kind);
-    for (let i = this.hordeQueue.length - 1; i > 0; i--) {
-      const j = Math.floor(this.rng() * (i + 1));
-      [this.hordeQueue[i], this.hordeQueue[j]] = [this.hordeQueue[j]!, this.hordeQueue[i]!];
-    }
+    this.hordeQueue = shuffle(this.hordeQueue, this.rng);
   }
 
   /** Výpadok prúdu: spustí sa uprostred úseku, potom blikanie → tma → krik → horda. */
@@ -1323,6 +1325,13 @@ export class Game {
       o.phase = 'flicker';
       o.t = 0;
       this.events.push({ type: 'powerFlicker' });
+      return;
+    }
+    // Kto ešte pred hordou prebehol ďalej, tomu sa svetlo vráti. Horda by sa inak zrodila za ním
+    // a prepísala by tú, do ktorej práve vošiel.
+    if (this.room !== o.room) {
+      if (o.phase === 'dark') this.events.push({ type: 'powerBack' });
+      o.phase = 'done';
       return;
     }
     const before = o.t;
@@ -1340,6 +1349,10 @@ export class Game {
       this.events.push({ type: 'scream', x: at.x, y: at.y });
     }
     if (o.t < OUTAGE_HORDE) return;
+    // Na prahu brány sa počká: zabuchla by sa v hráčovi alebo za ním.
+    const tx = Math.floor(this.player.x / TILE);
+    const ty = Math.floor(this.player.y / TILE);
+    if (tx < room.x0 || tx > room.x1 || ty < room.y0 || ty > room.y1) return;
     o.phase = 'horde';
     if (room.doorIn !== null) this.setGate(room.doorIn, false);
     if (room.doorOut !== null) this.setGate(room.doorOut, false);
@@ -1385,9 +1398,23 @@ export class Game {
     if (room.doorOut !== null) this.setGate(room.doorOut, true);
     const cx = ((room.x0 + room.x1 + 1) / 2) * TILE;
     const cy = ((room.y0 + room.y1 + 1) / 2) * TILE;
-    this.drop(cx, cy);
+    // V strede môže stáť turniket alebo posteľ, odmena patrí vedľa.
+    const prize = this.freeSpotNear(room, cx, cy, 0) ?? { x: cx, y: cy };
+    this.drop(prize.x, prize.y);
     this.score += 100 * this.level;
     this.events.push({ type: 'cleared', room: room.index });
+  }
+
+  /** Miesto zrodu bossa: roh políčok, kam sa zmestí, ďaleko od hráča. */
+  private bossPoint(room: Room): Vec | null {
+    const spots: Vec[] = [];
+    for (let y = room.y0 + 1; y <= room.y1; y++)
+      for (let x = room.x0 + 1; x <= room.x1; x++) {
+        const at = { x: x * TILE, y: y * TILE };
+        if (this.wide.fits(x, y) && Math.hypot(at.x - this.player.x, at.y - this.player.y) >= 90)
+          spots.push(at);
+      }
+    return shuffle(spots, this.rng)[0] ?? null;
   }
 
   /** Miesto zrodu hordy: voľné políčko v úseku ďaleko od hráča, najlepšie mimo dohľadu. */
@@ -1400,6 +1427,8 @@ export class Game {
       const at = { x: (tx + 0.5) * TILE, y: (ty + 0.5) * TILE };
       const d = Math.hypot(at.x - this.player.x, at.y - this.player.y);
       if (d < 90) continue;
+      // Z uzavretého kúta by sa zombie nedostala von a úsek by sa nedal vyčistiť.
+      if (this.flow.dist[ty * this.map.width + tx] === UNREACHABLE) continue;
       fallback ??= at;
       if (!lineOfSight(this.map, this.player, at)) return at;
     }
@@ -1600,7 +1629,9 @@ export class Game {
       } else if (z.aware && speed > 0) {
         // Blízko a na dohľad: rovno k hráčovi, inak po mape vzdialeností.
         let dir: Vec | null =
-          dist < 70 && sees ? { x: toX / dist, y: toY / dist } : this.flow.direction(z.x, z.y);
+          dist < 70 && sees && clearWay(this.map, z, p, def.radius * 0.95)
+            ? { x: toX / dist, y: toY / dist }
+            : (z.kind === 'boss' ? this.wide : this.flow).direction(z.x, z.y);
         if (!dir) dir = { x: toX / dist, y: toY / dist };
         ax = dir.x;
         ay = dir.y;
@@ -1869,6 +1900,7 @@ export class Game {
     const p = this.player;
     for (const item of this.pickups) item.age += dt;
     this.pickups = this.pickups.filter((item) => {
+      let kind = item.kind;
       if (!item.permanent && item.age > 30) return false;
       if (Math.hypot(item.x - p.x, item.y - p.y) > 11) return true;
       if (item.kind === 'health') {
@@ -1887,11 +1919,15 @@ export class Game {
         p.ammo[item.weapon] += WEAPONS[item.weapon].ammoPack;
         p.weapon = item.weapon;
       } else {
-        for (const w of p.owned)
-          if (w !== 'pistol') p.ammo[w] += Math.ceil(WEAPONS[w].ammoPack / 2);
-        if (p.owned.length === 1) this.score += 25;
+        const guns = p.owned.filter((w) => Number.isFinite(p.ammo[w]));
+        for (const w of guns) p.ammo[w] += Math.ceil(WEAPONS[w].ammoPack / 2);
+        // Bez kúpenej zbrane by náboje nič nedali.
+        if (!guns.length) {
+          kind = 'cash';
+          this.cash += 20 + this.level * 5;
+        }
       }
-      this.events.push({ type: 'pickup', kind: item.kind, weapon: item.weapon });
+      this.events.push({ type: 'pickup', kind, weapon: item.weapon });
       return false;
     });
   }

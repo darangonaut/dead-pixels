@@ -12,3 +12,13 @@ export function createRng(seed: number): () => number {
 
 export const randomInt = (rng: () => number, min: number, max: number): number =>
   min + Math.floor(rng() * (max - min + 1));
+
+/** Zamieša kópiu zoznamu. `sort` s náhodou by v každom prehliadači dal iné poradie, a tým aj iné mesto. */
+export function shuffle<T>(list: readonly T[], rng: () => number): T[] {
+  const out = [...list];
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [out[i], out[j]] = [out[j]!, out[i]!];
+  }
+  return out;
+}

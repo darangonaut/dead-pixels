@@ -1,0 +1,689 @@
+import * as THREE from 'three';
+import type { Carry } from '@/game/game';
+import type { ShopItemId } from '@/game/shop';
+import { WEAPON_ORDER } from '@/game/weapons';
+import { addCar } from './car';
+import { type Figure, hero, MOODS, warmUp, zombie } from './figures';
+import { Fire } from './fire';
+import { goods, weapon } from './gear';
+import { Kit, splat } from './kit';
+
+const FOV = 40;
+/** Po tomto čase bez pohybu myši baterka blúdi sama (s). */
+const IDLE = 3;
+const rand = (i: number) => Math.abs(Math.sin(i * 12.9898) * 43758.5453) % 1;
+
+interface Set3D {
+  scene: THREE.Scene;
+  update(dt: number, time: number): void;
+  resize(aspect: number): void;
+}
+
+/** Flákatý povrch (asfalt, omietka): farba aj lesk sa menia po škvrnách. */
+function grunge(size: number, repeat: number, low: number, high: number): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  const tone = (v: number, a: number) => `rgba(${v},${v},${v},${a})`;
+  ctx.fillStyle = tone((low + high) / 2, 1);
+  ctx.fillRect(0, 0, size, size);
+  for (let i = 0; i < 260; i++) {
+    const r = size * (0.02 + rand(i) * 0.12);
+    const [x, y] = [rand(i + 400) * size, rand(i + 800) * size];
+    const v = low + (high - low) * rand(i + 1200);
+    // Cez okraj sa škvrna zopakuje, aby sa dlaždice spojili.
+    for (const dx of [-size, 0, size])
+      for (const dy of [-size, 0, size]) {
+        const soft = ctx.createRadialGradient(x + dx, y + dy, 0, x + dx, y + dy, r);
+        soft.addColorStop(0, tone(v, 0.4));
+        soft.addColorStop(1, tone(v, 0));
+        ctx.fillStyle = soft;
+        ctx.fillRect(x + dx - r, y + dy - r, r * 2, r * 2);
+      }
+  }
+  for (let i = 0; i < size * 26; i++) {
+    ctx.fillStyle = tone(rand(i + 5000) * 255, 0.09);
+    ctx.fillRect(rand(i) * size, rand(i + 9000) * size, 1.4, 1.4);
+  }
+  const map = new THREE.CanvasTexture(canvas);
+  map.wrapS = map.wrapT = THREE.RepeatWrapping;
+  map.repeat.set(repeat, repeat);
+  map.anisotropy = 8;
+  return map;
+}
+
+/** Kužeľ svetla viditeľný v hmle. Dĺžka 1 v smere +x, veľkosť určí mierka. */
+function beam(): THREE.Mesh {
+  const g = new THREE.CylinderGeometry(1, 0.05, 1, 40, 24, true)
+    .rotateZ(-Math.PI / 2)
+    .translate(0.5, 0, 0);
+  const material = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    blending: THREE.AdditiveBlending,
+    uniforms: { power: { value: 1 } },
+    vertexShader: /* glsl */ `
+      varying float along; varying vec3 n; varying vec3 eye;
+      void main() {
+        along = position.x;
+        vec4 at = modelViewMatrix * vec4(position, 1.0);
+        n = normalize(normalMatrix * normal);
+        eye = normalize(-at.xyz);
+        gl_Position = projectionMatrix * at;
+      }`,
+    fragmentShader: /* glsl */ `
+      uniform float power; varying float along; varying vec3 n; varying vec3 eye;
+      void main() {
+        float edge = pow(abs(dot(normalize(n), normalize(eye))), 2.2);
+        float a = edge * pow(1.0 - along, 1.7) * smoothstep(0.0, 0.03, along) * 0.2 * power;
+        gl_FragColor = vec4(vec3(1.0, 0.9, 0.7) * a, 1.0);
+      }`,
+  });
+  return new THREE.Mesh(g, material);
+}
+
+const lamp = (color: number, power: number, distance: number, at: [number, number, number]) => {
+  const light = new THREE.PointLight(color, power, distance, 1.4);
+  light.position.set(...at);
+  return light;
+};
+
+/** Nočná ulica: hrdina zozadu, baterka ide za myšou a mŕtvi sa blížia, keď na nich nesvieti. */
+class Street implements Set3D {
+  readonly scene = new THREE.Scene();
+  private readonly player = hero(['pistol']);
+  private readonly torch = new THREE.SpotLight(0xffe2ae, 460, 44, 0.25, 0.65, 1.25);
+  private readonly cone = beam();
+  private readonly fires = new Fire();
+  private readonly glow = lamp(0xff7a2a, 30, 22, [-3.6, 1.4, -17]);
+  private readonly dead: { figure: Figure; x: number; z: number; step: number; speed: number }[] =
+    [];
+  private readonly rain: THREE.LineSegments;
+  private readonly aim = new THREE.Vector3(0, 1.4, -14);
+  private moved = -IDLE;
+
+  constructor(private readonly stage: Stage) {
+    const { scene } = this;
+    scene.background = new THREE.Color(0x04060a);
+    scene.fog = new THREE.FogExp2(0x05070c, 0.042);
+    scene.add(new THREE.HemisphereLight(0x51648c, 0x08080c, 0.32));
+    const moon = new THREE.DirectionalLight(0x7c92c4, 0.35);
+    moon.position.set(-4, 9, -8);
+    scene.add(moon);
+
+    const road = new THREE.Mesh(
+      new THREE.PlaneGeometry(60, 80).rotateX(-Math.PI / 2).translate(0, 0, -25),
+      new THREE.MeshStandardMaterial({
+        color: 0x3a3d44,
+        map: grunge(512, 12, 90, 210),
+        roughnessMap: grunge(256, 5, 40, 255),
+        roughness: 0.85,
+      }),
+    );
+    road.receiveShadow = true;
+    scene.add(road);
+    this.buildStreet();
+
+    const p = this.player;
+    p.figure.root.traverse((one) => (one.castShadow = false));
+    scene.add(
+      p.figure.root,
+      this.torch,
+      this.torch.target,
+      this.cone,
+      this.glow,
+      this.fires.points,
+    );
+    // Slabé svetlo zozadu, aby hrdina nesplynul s tmou.
+    scene.add(lamp(0x8fa6cc, 9, 7, [0.2, 3.4, 3.4]));
+    this.torch.castShadow = true;
+    this.torch.shadow.mapSize.set(2048, 2048);
+    this.torch.shadow.camera.near = 0.6;
+    this.torch.shadow.bias = -0.001;
+    this.torch.shadow.normalBias = 0.03;
+
+    const kinds = ['walker', 'runner', 'walker', 'spitter', 'brute', 'walker', 'walker'] as const;
+    kinds.forEach((kind, i) => {
+      const figure = zombie(kind);
+      const one = {
+        figure,
+        x: -2.4 + ((i * 2.9) % 6.4),
+        z: -9 - i * 3.1,
+        step: rand(i) * 2,
+        speed: kind === 'runner' ? 0.9 : 0.5,
+      };
+      scene.add(figure.root);
+      this.dead.push(one);
+    });
+
+    const drops = new Float32Array(700 * 6);
+    for (let i = 0; i < 700; i++) {
+      const [x, y, z] = [(rand(i) - 0.5) * 16, rand(i + 900) * 7, 3 - rand(i + 1800) * 20];
+      drops.set([x, y, z, x + 0.015, y + 0.22, z], i * 6);
+    }
+    this.rain = new THREE.LineSegments(
+      new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(drops, 3)),
+      new THREE.LineBasicMaterial({ color: 0x8fa2c0, transparent: true, opacity: 0.13 }),
+    );
+    this.rain.frustumCulled = false;
+    scene.add(this.rain);
+  }
+
+  private buildStreet(): void {
+    const kit = new Kit();
+    const lit = new Kit(true);
+    const walls = [0x6b6258, 0x5a5f66, 0x70685a, 0x5e5450, 0x626b66];
+    for (const s of [-1, 1])
+      for (let i = 0; i < 8; i++) {
+        const k = i + (s > 0 ? 20 : 0);
+        const z = 2 - i * 7;
+        const high = 8 + rand(k) * 7;
+        const x = s * (9.4 + rand(k + 50) * 0.7);
+        kit.box(walls[k % 5]!, 6, high, 6.7, x, 0, z);
+        kit.box(0x3c3a3a, 6.3, 0.3, 6.9, x, high, z);
+        kit.box(0x2c2b2c, 6.1, 0.5, 6.8, x, 0, z);
+        // Okná s rímsou, prázdne dvere a zatlčené dosky.
+        const face = x - s * 3;
+        for (let y = 1.4; y < high - 1.6; y += 2.7)
+          for (const dz of [-2.1, 0, 2.1]) {
+            const n = rand(k * 31 + y * 7 + dz);
+            kit.box(0x8a857a, 0.16, 0.1, 1.35, face - s * 0.04, y - 0.06, z + dz);
+            (n > 0.965 ? lit : kit).box(
+              n > 0.965 ? 0x6a4418 : 0x07090c,
+              0.1,
+              1.55,
+              1.05,
+              face,
+              y,
+              z + dz,
+            );
+            kit.box(0x4a4741, 0.13, 1.55, 0.06, face - s * 0.01, y, z + dz);
+            if (n < 0.22)
+              for (const j of [0, 1, 2])
+                kit.box(0x5a4330, 0.06, 0.2, 1.5, face - s * 0.09, y + 0.2 + j * 0.45, z + dz, [
+                  (rand(k + j) - 0.5) * 0.4,
+                  0,
+                  0,
+                ]);
+          }
+      }
+    for (const s of [-1, 1]) kit.box(0x57595e, 2.6, 0.14, 62, s * 5.7, 0, -25);
+    // Stredová čiara je ošúchaná.
+    for (let i = 0; i < 14; i++)
+      if (rand(i + 70) > 0.25) kit.box(0x8b7f58, 0.13, 0.012, 1.7, 0, 0, 1 - i * 3.6);
+    addCar(kit, lit, { color: 0x6a2622 }, -3.3, -7.2, 1.15);
+    addCar(kit, lit, { color: 0x3a3c40, burnt: true }, 3.4, -13.5, -0.7);
+    addCar(kit, lit, { color: 0xb9b8b0, ambulance: true }, -1.2, -25, 0.5);
+    addCar(kit, lit, { color: 0x34506a }, 3.3, -21.5, 1.9);
+    // Lampy: jedna sa nakláňa.
+    [
+      [-4.7, -4, 0.02],
+      [4.7, -10.5, -0.14],
+      [-4.7, -20, 0.05],
+    ].forEach(([x, z, lean], i) => {
+      const inward = x! < 0 ? 1 : -1;
+      kit.tube(0x26282c, 0.075, 5.2, x, 0, z, 9, 0.05, [0, 0, lean!]);
+      kit.box(0x26282c, 1.3, 0.08, 0.12, x! + inward * 0.6 - lean! * 5, 5.1, z, [0, 0, lean!]);
+      kit.box(i === 1 ? 0x17181a : 0x35332c, 0.5, 0.1, 0.2, x! + inward * 1.1 - lean! * 5, 5, z);
+    });
+    // Sud, v ktorom horí.
+    kit.add(new THREE.CylinderGeometry(0.42, 0.42, 1.05, 18, 1, true), 0x4a2a1c, -3.6, 0.52, -17);
+    for (const y of [0.35, 0.72])
+      kit.add(
+        new THREE.TorusGeometry(0.43, 0.025, 5, 20).rotateX(Math.PI / 2),
+        0x2c1a12,
+        -3.6,
+        y,
+        -17,
+      );
+    // Papiere a sutina.
+    for (let i = 0; i < 90; i++) {
+      const [x, z] = [(rand(i + 300) - 0.5) * 11, 3 - rand(i + 500) * 30];
+      const y = Math.abs(x) > 4.4 ? 0.145 : 0.005;
+      if (i % 3)
+        kit.add(new THREE.DodecahedronGeometry(0.03 + rand(i) * 0.08, 0), 0x4c4a48, x, y + 0.02, z);
+      else kit.box(0x9c968a, 0.2, 0.004, 0.29, x, y, z, [0, rand(i) * 6, 0]);
+    }
+    const street = kit.mesh();
+    this.scene.add(street, lit.mesh(undefined, false));
+
+    const blood = new THREE.Mesh(
+      splat(0.3).scale(1.1, 1, 0.9),
+      new THREE.MeshPhongMaterial({ color: 0x2a0508, specular: 0x553333, shininess: 60 }),
+    );
+    blood.position.set(-1.5, 0.012, -3.9);
+    this.scene.add(blood);
+    const body = zombie('walker');
+    body.eyes.visible = false;
+    body.mood(MOODS.dead);
+    body.relax(4);
+    body.tilt.rotation.z = Math.PI / 2;
+    body.tilt.position.y = 0.17;
+    body.root.position.set(-1.1, 0, -3.8);
+    body.root.rotation.y = 0.5;
+    this.scene.add(body.root);
+  }
+
+  resize(aspect: number): void {
+    const half = Math.tan((FOV * Math.PI) / 360) * 4.3;
+    this.player.figure.root.position.set(Math.min(2.1, half * aspect * 0.5), 0, 0.7);
+  }
+
+  update(dt: number, time: number): void {
+    const { stage } = this;
+    const { camera, pointer } = stage;
+    camera.position.set(pointer.x * 0.12, 1.72 + Math.sin(time * 0.8) * 0.012, 5);
+    camera.lookAt(0.1 + pointer.x * 0.25, 1.62, -10);
+    camera.updateMatrixWorld();
+
+    if (pointer.fresh) this.moved = time;
+    pointer.fresh = false;
+    const auto = time - this.moved > IDLE;
+    const at = auto
+      ? { x: Math.sin(time * 0.33) * 0.62 - 0.08, y: Math.sin(time * 0.21) * 0.16 - 0.02 }
+      : pointer;
+    const goal = new THREE.Vector3(at.x, at.y, 0.5)
+      .unproject(camera)
+      .sub(camera.position)
+      .normalize();
+    // Mieri sa na zem alebo do diaľky, podľa toho, čo je bližšie.
+    const far = goal.y < -0.02 ? Math.min(15, -1.7 / goal.y) : 15;
+    goal.multiplyScalar(far).add(camera.position);
+    goal.z = Math.min(goal.z, -2.5);
+    this.aim.lerp(goal, 1 - Math.exp(-7 * dt));
+
+    const { figure } = this.player;
+    const { root } = figure;
+    const from = new THREE.Vector3(root.position.x - 0.14, 1.47, root.position.z - 0.3);
+    const dir = this.aim.clone().sub(from).normalize();
+    root.rotation.y = Math.atan2(-dir.z, dir.x) * 0.75 + (Math.PI / 2) * 0.25;
+    figure.walk(0, 0);
+    figure.bones[1]!.rotation.y = Math.sin(time * 1.6) * 0.012;
+    const flicker = Math.sin(time * 1.7) + Math.sin(time * 4.3) > 1.86 ? 0.25 : 1;
+    this.torch.intensity = 460 * flicker;
+    this.torch.position.copy(from);
+    this.torch.target.position.copy(this.aim);
+    this.cone.position.copy(from);
+    this.cone.scale.set(16, 3.5, 3.5);
+    this.cone.quaternion.setFromUnitVectors(new THREE.Vector3(1, 0, 0), dir);
+    (this.cone.material as THREE.ShaderMaterial).uniforms.power!.value = flicker * 2.4;
+    stage.light(this.aim, flicker);
+
+    for (const one of this.dead) {
+      const to = new THREE.Vector3(one.x, 1.2, one.z).sub(from);
+      const away = to.length();
+      const seen = flicker === 1 && to.normalize().dot(dir) > 0.965;
+      // Osvetlený stuhne, v tme ide ďalej. Úplne blízko sa stratí a príde znova z diaľky.
+      if (!seen) {
+        one.step += dt * one.speed * 1.7;
+        const k = (dt * one.speed) / away;
+        one.x += (root.position.x - 1.2 - one.x) * k * (away < 12 ? 0.35 : 0.1);
+        one.z += dt * one.speed;
+        if (one.z > -3.6) [one.x, one.z] = [-2.4 + Math.random() * 6.2, -32 - Math.random() * 6];
+      }
+      const { figure: f } = one;
+      f.root.position.set(one.x, 0, one.z);
+      f.root.rotation.y = Math.atan2(-(root.position.z + 3 - one.z), root.position.x - 1 - one.x);
+      f.walk(one.step, 0.42);
+      f.tilt.rotation.x = Math.sin(one.step * Math.PI) * 0.07;
+      if (seen) f.bones[2]!.rotation.x = Math.sin(time * 23) * 0.05;
+    }
+    this.fires.burn(-3.6, 1, -17, 0.75);
+    this.fires.update(dt);
+    this.glow.intensity = 26 + Math.sin(time * 13) * 5 + Math.sin(time * 31) * 4;
+
+    const drops = this.rain.geometry.attributes.position as THREE.BufferAttribute;
+    for (let i = 0; i < drops.count; i += 2) {
+      let y = drops.getY(i) - dt * 9;
+      if (y < 0) y += 7;
+      drops.setY(i, y);
+      drops.setY(i + 1, y + 0.22);
+    }
+    drops.needsUpdate = true;
+  }
+
+  fit(height: number): void {
+    this.fires.fit(height, FOV);
+  }
+}
+
+/** Úkryt medzi úrovňami: hrdina pod hojdajúcou sa žiarovkou, za oknom prechádzajú mŕtvi. */
+class Hideout implements Set3D {
+  readonly scene = new THREE.Scene();
+  private readonly plain = hero(WEAPON_ORDER);
+  private armoured: ReturnType<typeof hero> | null = null;
+  private readonly bulb = new THREE.PointLight(0xffb566, 26, 14, 1.5);
+  private readonly cord = new THREE.Group();
+  private readonly torch = new THREE.SpotLight(0xffe2ae, 0, 9, 0.42, 0.7, 1);
+  private readonly cone = beam();
+  private readonly passer = zombie('walker');
+  private readonly bench = new THREE.Group();
+  private readonly guns = new Map(WEAPON_ORDER.map((id) => [id, weapon(id)] as const));
+  private readonly room = new THREE.Group();
+  private turn = 0;
+  private bright = 0;
+
+  constructor(private readonly stage: Stage) {
+    const { scene, room } = this;
+    scene.background = new THREE.Color(0x030406);
+    scene.add(new THREE.HemisphereLight(0x46567a, 0x0a0806, 0.35), room);
+    const plaster = new THREE.MeshStandardMaterial({
+      color: 0x5d5b55,
+      map: grunge(512, 2, 90, 225),
+      roughness: 0.95,
+    });
+    const wall = (w: number, h: number, x: number, y: number) => {
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.25), plaster);
+      mesh.position.set(x, y, -2.4);
+      mesh.receiveShadow = true;
+      room.add(mesh);
+    };
+    // Stena s oknom (stred okna x = −1,75, y = 1,75).
+    wall(6, 5, -5.45, 2);
+    wall(12, 5, 4.95, 2);
+    wall(1.4, 1.1, -1.75, 0.55);
+    wall(1.4, 2.4, -1.75, 3.6);
+    const floor = new THREE.Mesh(
+      new THREE.PlaneGeometry(22, 10).rotateX(-Math.PI / 2),
+      new THREE.MeshStandardMaterial({
+        color: 0x47433e,
+        map: grunge(512, 4, 70, 210),
+        roughnessMap: grunge(256, 3, 60, 255),
+      }),
+    );
+    floor.receiveShadow = true;
+    room.add(floor);
+    const night = new THREE.Mesh(
+      new THREE.PlaneGeometry(9, 5),
+      new THREE.MeshBasicMaterial({ color: 0x1b2a3c }),
+    );
+    night.position.set(-1.75, 2, -5);
+    room.add(night, this.passer.root);
+    this.passer.eyes.visible = false;
+    this.passer.mood(new THREE.MeshBasicMaterial({ color: 0x05070a }));
+
+    const kit = new Kit();
+    // Dosky cez okno, stôl s náradím, police a plechové dvere.
+    [
+      [0.12, 0.1],
+      [0.62, -0.07],
+      [1.02, 0.16],
+    ].forEach(([y, lean]) =>
+      kit.box(0x6a4c33, 1.75, 0.2, 0.05, -1.75, 1.1 + y!, -2.24, [0, 0, lean!]),
+    );
+    kit.box(0x5b4430, 2.7, 0.08, 0.85, 0.72, 0.86, -1.75);
+    for (const x of [-0.5, 1.95])
+      for (const z of [-2.05, -1.45]) kit.box(0x46331f, 0.09, 0.86, 0.09, x, 0, z);
+    kit.box(0x46331f, 2.4, 0.05, 0.7, 0.72, 0.28, -1.75);
+    for (const [x, w, h] of [
+      [0.1, 0.5, 0.34],
+      [0.8, 0.62, 0.26],
+      [1.5, 0.4, 0.42],
+    ] as const)
+      kit.box(0x3f4433, w, h, 0.45, x, 0.33, -1.75);
+    for (const y of [1.75, 2.3]) kit.box(0x5b4430, 2.3, 0.05, 0.32, 0.85, y, -2.12);
+    for (let i = 0; i < 11; i++) {
+      const y = i < 6 ? 1.8 : 2.35;
+      const h = 0.13 + rand(i + 3) * 0.17;
+      kit.tube(
+        [0x6c675c, 0x59331f, 0x3d4d47][i % 3]!,
+        0.055 + rand(i) * 0.035,
+        h,
+        -0.1 + (i % 6) * 0.36 + rand(i + 9) * 0.08,
+        y,
+        -2.12,
+        14,
+      );
+    }
+    kit.box(0x2c2f33, 1.7, 3, 0.1, -4, 0, -2.25);
+    for (let y = 0.2; y < 2.9; y += 0.3) kit.box(0x3b3f45, 1.6, 0.05, 0.05, -4, y, -2.18);
+    kit.add(new THREE.CylinderGeometry(0.33, 0.33, 0.95, 20), 0x3d2a20, 2.75, 0.475, -1.6);
+    for (const [x, z, w] of [
+      [-3, -1.6, 0.8],
+      [-2.7, -1.75, 0.5],
+    ] as const)
+      kit.box(0x574431, w, w * 0.7, 0.6, x, w > 0.6 ? 0 : 0.56, z);
+    // Čiary na stene, koľko nocí prešlo.
+    for (let i = 0; i < 13; i++)
+      kit.box(
+        0x24211f,
+        0.014,
+        0.17,
+        0.004,
+        -0.62 + (i % 5) * 0.055 - (i % 5 === 4 ? 0.14 : 0),
+        1.78 - Math.floor(i / 5) * 0.25,
+        -2.27,
+        [0, 0, i % 5 === 4 ? 1.1 : 0],
+      );
+    room.add(kit.mesh());
+    room.add(this.bench);
+
+    const wire = new Kit(true)
+      .tube(0x0c0c0d, 0.008, 1.6, 0, -1.6, 0, 6)
+      .tube(0x1c1c1e, 0.035, 0.09, 0, -1.66, 0, 10)
+      .mesh();
+    wire.castShadow = false;
+    const glass = new THREE.Mesh(
+      new THREE.SphereGeometry(0.052, 14, 10),
+      new THREE.MeshBasicMaterial({ color: 0xffd9a0 }),
+    );
+    glass.position.y = -1.71;
+    this.bulb.position.y = -1.74;
+    this.bulb.castShadow = true;
+    this.bulb.shadow.mapSize.set(1024, 1024);
+    this.bulb.shadow.bias = -0.003;
+    this.bulb.shadow.normalBias = 0.03;
+    this.bulb.shadow.radius = 4;
+    this.cord.add(wire, glass, this.bulb);
+    this.cord.position.set(1.05, 4.35, 0.95);
+    room.add(this.cord, lamp(0x5a80b8, 7, 6, [-1.75, 1.9, -3]));
+    scene.add(this.plain.figure.root, this.torch, this.torch.target, this.cone);
+  }
+
+  private get player() {
+    return this.armoured?.figure.root.visible ? this.armoured : this.plain;
+  }
+
+  /** Hrdina s aktuálnou (alebo skúšanou) výbavou. */
+  look(carry: Carry): void {
+    const tough = carry.upgrades.health > 0;
+    if (tough && !this.armoured) {
+      this.armoured = hero(WEAPON_ORDER, true);
+      this.scene.add(this.armoured.figure.root);
+    }
+    this.plain.figure.root.visible = !tough;
+    if (this.armoured) this.armoured.figure.root.visible = tough;
+    const { figure, guns } = this.player;
+    figure.hold(carry.weapon);
+    for (const [id, mesh] of guns) mesh.visible = id === carry.weapon;
+    this.bright = 5 + carry.upgrades.flashlight * 3;
+    // Ostatné vlastnené zbrane ležia na stole.
+    this.bench.clear();
+    carry.owned
+      .filter((id) => id !== carry.weapon)
+      .forEach((id, i) => {
+        const mesh = this.guns.get(id)!;
+        mesh.scale.setScalar(1.15);
+        mesh.rotation.set(-Math.PI / 2 + 0.05, 0, 0.16 - i * 0.1);
+        mesh.position.set(-0.2 + (i % 2) * 1.15, 0.97, -1.95 + Math.floor(i / 2) * 0.4);
+        this.bench.add(mesh);
+      });
+  }
+
+  resize(aspect: number): void {
+    // Hrdina stojí v ľavej časti, vpravo je ponuka.
+    const half = Math.tan((FOV * Math.PI) / 360) * 4.4;
+    const x = aspect > 1 ? -half * aspect * 0.33 : 0;
+    this.room.position.x = x - 0.35;
+    for (const one of [this.plain, this.armoured]) one?.figure.root.position.set(x, 0, 0);
+  }
+
+  update(dt: number, time: number): void {
+    const { camera, pointer } = this.stage;
+    camera.position.set(pointer.x * 0.1, 1.45, 4.4);
+    camera.lookAt(pointer.x * 0.05, 1.12, 0);
+    const swing = Math.sin(time * 1.25) * 0.11;
+    this.cord.rotation.set(Math.sin(time * 0.9) * 0.05, 0, swing);
+    const dim = Math.sin(time * 0.9) + Math.sin(time * 5.1) > 1.9 ? 0.35 : 1;
+    this.bulb.intensity = 21 * dim;
+
+    const { figure } = this.player;
+    figure.root.position.x = this.plain.figure.root.position.x;
+    this.turn += (-0.95 + pointer.x * 0.35 - this.turn) * Math.min(1, dt * 4);
+    figure.root.rotation.y = this.turn + Math.sin(time * 0.5) * 0.06;
+    figure.walk(0.1, 0.12);
+    // Dych.
+    figure.bones[1]!.rotation.z = Math.sin(time * 1.5) * 0.012;
+    figure.bones[2]!.rotation.set(0, Math.sin(time * 0.7) * 0.12, Math.sin(time * 1.5) * 0.015);
+    figure.root.updateMatrixWorld(true);
+    const from = figure.eyes.getWorldPosition(new THREE.Vector3());
+    const dir = new THREE.Vector3(1, -0.16, 0)
+      .applyAxisAngle(new THREE.Vector3(0, 1, 0), figure.root.rotation.y)
+      .normalize();
+    this.torch.position.copy(from);
+    this.torch.target.position.copy(from).add(dir);
+    this.torch.intensity = this.bright;
+    this.cone.position.copy(from).addScaledVector(dir, 0.09);
+    this.cone.scale.set(2.6, 0.8, 0.8);
+    this.cone.quaternion.setFromUnitVectors(new THREE.Vector3(1, 0, 0), dir);
+    (this.cone.material as THREE.ShaderMaterial).uniforms.power!.value = this.bright / 9;
+
+    // Za oknom občas niekto prejde.
+    const t = (time * 0.42) % 11;
+    this.passer.root.position.set(-4.6 + t * 0.75, 0, -3.5);
+    this.passer.walk(time * 0.8, 0.35);
+  }
+}
+
+/** Trojrozmerné obrazovky mimo hry: úvod a obchod medzi úrovňami. */
+export class Stage {
+  readonly camera = new THREE.PerspectiveCamera(FOV, 1, 0.05, 90);
+  readonly pointer = { x: 0, y: 0, fresh: false };
+  private readonly gl = new THREE.WebGLRenderer({ antialias: true });
+  private readonly icons = new Map<string, HTMLCanvasElement>();
+  private street: Street | null = null;
+  private hideout: Hideout | null = null;
+  private now: Set3D | null = null;
+  private host: HTMLElement | null = null;
+  private raf = 0;
+  private last = 0;
+  private time = 0;
+
+  constructor() {
+    this.gl.shadowMap.enabled = true;
+    this.gl.shadowMap.type = THREE.PCFShadowMap;
+    this.gl.domElement.className = 'stage';
+    window.addEventListener('resize', () => this.resize());
+    window.addEventListener('pointermove', (e) => {
+      this.pointer.x = (e.clientX / window.innerWidth) * 2 - 1;
+      this.pointer.y = 1 - (e.clientY / window.innerHeight) * 2;
+      this.pointer.fresh = true;
+    });
+  }
+
+  async title(host: HTMLElement): Promise<void> {
+    this.host = host;
+    await warmUp();
+    // Kým sa postavy modelovali, hráč mohol začať hru alebo prepnúť vzhľad.
+    if (this.host !== host) return;
+    this.street ??= new Street(this);
+    this.show(this.street, host);
+  }
+
+  shop(host: HTMLElement, carry: Carry): void {
+    this.hideout ??= new Hideout(this);
+    this.hideout.look(carry);
+    this.show(this.hideout, host);
+  }
+
+  look(carry: Carry): void {
+    this.hideout?.look(carry);
+  }
+
+  private show(scene: Set3D, host: HTMLElement): void {
+    this.host = host;
+    this.now = scene;
+    host.prepend(this.gl.domElement);
+    this.resize();
+    cancelAnimationFrame(this.raf);
+    this.last = performance.now();
+    this.frame(this.last);
+  }
+
+  stop(): void {
+    cancelAnimationFrame(this.raf);
+    this.host = this.now = null;
+    this.gl.domElement.remove();
+  }
+
+  /** Kde na obrazovke svieti baterka: podľa toho sa rozsvieti nápis. */
+  light(at: THREE.Vector3, power: number): void {
+    const p = at.clone().project(this.camera);
+    this.host?.style.setProperty('--torch-x', `${((p.x + 1) / 2) * window.innerWidth}px`);
+    this.host?.style.setProperty('--torch-y', `${((1 - p.y) / 2) * window.innerHeight}px`);
+    this.host?.style.setProperty('--torch', String(power));
+  }
+
+  private resize(): void {
+    const [w, h] = [window.innerWidth, window.innerHeight];
+    const ratio = Math.min(1.5, window.devicePixelRatio || 1);
+    this.gl.setPixelRatio(ratio);
+    this.gl.setSize(w, h);
+    this.camera.aspect = w / h;
+    this.camera.updateProjectionMatrix();
+    this.street?.fit(h * ratio);
+    this.now?.resize(w / h);
+  }
+
+  private frame(now: number): void {
+    this.raf = requestAnimationFrame((t) => this.frame(t));
+    const dt = Math.min(0.05, Math.max(0, (now - this.last) / 1000));
+    this.last = now;
+    if (!this.now || !this.host || this.host.hidden) return;
+    this.time += dt;
+    this.now.update(dt, this.time);
+    this.gl.render(this.now.scene, this.camera);
+  }
+
+  /** Obrázok tovaru vyfotený z modelu. */
+  icon(id: ShopItemId): HTMLCanvasElement {
+    let shot = this.icons.get(id);
+    if (!shot) {
+      const size = 144;
+      const scene = new THREE.Scene();
+      scene.add(new THREE.HemisphereLight(0xc8d4e8, 0x4a3c30, 1.9));
+      const key = new THREE.DirectionalLight(0xffdca8, 4.2);
+      key.position.set(-2, 3, 4);
+      scene.add(key);
+      const mesh = goods(id);
+      mesh.rotation.set(0.18, -0.4, id.startsWith('weapon') ? 0.62 : 0.12);
+      const group = new THREE.Group().add(mesh);
+      scene.add(group);
+      const ball = new THREE.Box3().setFromObject(mesh).getBoundingSphere(new THREE.Sphere());
+      mesh.position.sub(ball.center);
+      const camera = new THREE.PerspectiveCamera(20, 1, 0.01, 50);
+      camera.position.z =
+        (ball.radius * (id.startsWith('weapon') ? 0.8 : 0.94)) / Math.sin((10 * Math.PI) / 180);
+      const ratio = this.gl.getPixelRatio();
+      const old = this.gl.getSize(new THREE.Vector2());
+      this.gl.setPixelRatio(1);
+      this.gl.setSize(size, size, false);
+      this.gl.setClearColor(0x15161a);
+      this.gl.render(scene, camera);
+      shot = document.createElement('canvas');
+      shot.width = shot.height = size;
+      shot.getContext('2d')!.drawImage(this.gl.domElement, 0, 0);
+      mesh.geometry.dispose();
+      this.gl.setPixelRatio(ratio);
+      this.gl.setSize(old.x, old.y, false);
+      this.icons.set(id, shot);
+    }
+    const copy = document.createElement('canvas');
+    copy.className = 'icon';
+    copy.width = shot.width;
+    copy.height = shot.height;
+    copy.getContext('2d')!.drawImage(shot, 0, 0);
+    return copy;
+  }
+}

@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import type { Pickup, ZombieKind } from '@/game/game';
+import type { ZombieKind } from '@/game/game';
 import type { WeaponId } from '@/game/weapons';
 import { sculpt, type Blob, type Painter, type V3 } from './body';
+import { lens, shoulderLamp, weapon } from './gear';
 import { GLOW, Kit, LIT, shade } from './kit';
 
 /** Poradie kostí; `ARMS` drží obe ruky naraz (a zbraň v nich). */
@@ -239,17 +240,18 @@ function model(spec: Spec): Shape {
     bit([-0.04, -0.09, 0], [-0.05, -0.19, 0], 0.05, 0.05, 0.05),
   ];
   for (const z of SIDES) {
-    skull.push(
-      bit(
-        [0.118, 0.002, z * 0.042],
-        [0.118, 0.002, z * 0.042],
-        dead ? 0.029 : 0.02,
-        dead ? 0.029 : 0.02,
-        0.012,
-        'socket',
-        true,
-      ),
-    );
+    if (dead)
+      skull.push(
+        bit(
+          [0.118, 0.002, z * 0.042],
+          [0.118, 0.002, z * 0.042],
+          0.029,
+          0.029,
+          0.012,
+          'socket',
+          true,
+        ),
+      );
     if (dead)
       skull.push(
         bit([0.075, -0.078, z * 0.085], [0.03, -0.075, z * 0.1], 0.026, 0.02, 0.03, 'skin', true),
@@ -275,10 +277,9 @@ function model(spec: Spec): Shape {
   const eyes = new Kit(true);
   if (dead)
     for (const z of SIDES) eyes.rock(spec.eyes, 0.021, hx + 0.103, hy + 0.002, z * 0.042, 1);
-  else eyes.rock(spec.eyes, 0.045, collar[0] + 0.08, collar[1] - 0.04, 0.17, 1);
   return {
     body: merged,
-    eyes: eyes.build().scale(spec.tall, spec.tall, spec.tall),
+    eyes: spec.dead ? eyes.build().scale(spec.tall, spec.tall, spec.tall) : lens().geometry,
     joints: joints.map((p) => p.multiplyScalar(spec.tall)),
     tall: spec.tall,
     spec,
@@ -565,6 +566,13 @@ function shapeOf(kind: ZombieKind): Shape {
 
 /** Postavy vymodeluje vopred, aby sa hra nezasekla, keď sa niektorá objaví prvýkrát. */
 export const prepare = (): void => KINDS.forEach(shapeOf);
+/** To isté po kúskoch, aby úvodná obrazovka reagovala. */
+export async function warmUp(): Promise<void> {
+  for (const kind of KINDS) {
+    shapeOf(kind);
+    await new Promise((done) => setTimeout(done, 16));
+  }
+}
 
 const flesh = (color = 0xffffff, emissive = 0) =>
   new THREE.MeshLambertMaterial({ vertexColors: true, color, emissive });
@@ -610,16 +618,41 @@ function glareOf(color: number): THREE.SpriteMaterial {
   return material;
 }
 
+/** Ako postava chodí (v jednotkách scény). */
+export interface Gait {
+  /** Dĺžka kroku. */
+  length: number;
+  /** Rozkyv nôh v plnej rýchlosti. */
+  swing: number;
+  /** Rýchlosť, od ktorej je rozkyv plný. */
+  full: number;
+  crouch?: number;
+  /** Noha, ktorú vlečie. */
+  drag?: number;
+}
+
+/** Ľavá ruka: pištoľ podoprie, pri pajcri visí, ostatné zbrane drží za predpažbie. */
+const HOLD: Partial<Record<WeaponId, readonly [V3, number]>> = {
+  pistol: [[-0.04, -0.05, -0.67], 0.86],
+  crowbar: [[0.25, 0, -1], -0.2],
+};
+
 /** Postava s kostrou: jeden súvislý povrch, ktorý sa ohýba v kĺboch, a oči, ktoré v tme svietia. */
 export class Figure {
   readonly root = new THREE.Group();
   /** Naklonenie celého tela (pád, plazenie). */
   readonly tilt = new THREE.Group();
+  /** Natočenie zombie, ktoré sa plynule dorovnáva. */
+  heading = 0;
   readonly bones: THREE.Bone[];
   readonly arms: THREE.Object3D;
   readonly legs: THREE.Object3D[];
   readonly eyes: THREE.Mesh;
+  /** Kde má živý na popruhu baterku (voči trupu). */
+  readonly lamp = new THREE.Vector3(0.14, 0.4, 0.14);
   private readonly skin: THREE.SkinnedMesh;
+  /** Kde sú boky v pokoji. */
+  private readonly rest: THREE.Vector3;
 
   constructor({ body, eyes, joints, spec }: Shape) {
     this.skin = new THREE.SkinnedMesh(body, MOODS.normal);
@@ -627,6 +660,7 @@ export class Figure {
     // Bez vlastnej gule by ju Three.js pre každú postavu počítalo zo všetkých vrcholov.
     this.skin.boundingSphere = body.boundingSphere;
     this.bones = joints.map(() => new THREE.Bone());
+    this.rest = joints[HIPS]!.clone();
     this.bones.forEach((bone, i) => {
       const parent = PARENT[i]!;
       bone.position.copy(joints[i]!);
@@ -636,14 +670,15 @@ export class Figure {
       }
     });
     this.skin.add(this.bones[HIPS]!);
-    const rest = joints.map((p) => new THREE.Matrix4().makeTranslation(-p.x, -p.y, -p.z));
-    this.skin.bind(new THREE.Skeleton(this.bones, rest), new THREE.Matrix4());
+    const inverse = joints.map((p) => new THREE.Matrix4().makeTranslation(-p.x, -p.y, -p.z));
+    this.skin.bind(new THREE.Skeleton(this.bones, inverse), new THREE.Matrix4());
     this.arms = this.bones[ARMS]!;
     this.legs = THIGH.map((i) => this.bones[i]!);
     // Živý má namiesto očí baterku na pleci.
     const holder = spec.dead ? HEAD : SPINE;
     this.eyes = new THREE.Mesh(eyes, GLOW);
-    this.eyes.position.copy(joints[holder]!).negate();
+    if (spec.dead) this.eyes.position.copy(joints[holder]!).negate();
+    else this.eyes.position.copy(this.lamp);
     this.bones[holder]!.add(this.eyes);
     if (spec.dead) {
       eyes.computeBoundingSphere();
@@ -659,6 +694,22 @@ export class Figure {
     this.root.add(this.tilt);
   }
 
+  /** Zbraň v rukách (živý človek): ruky sa pri chôdzi nehojdajú, len ju držia. */
+  private held: WeaponId | null = null;
+
+  hold(weapon: WeaponId): void {
+    this.held = weapon;
+  }
+
+  private grip(): void {
+    if (!this.held) return;
+    const [arm, fore] = HOLD[this.held] ?? [[0, 0, 0], 0];
+    this.bones[ARM[0]]!.rotation.set(arm[0], arm[1], arm[2]);
+    this.bones[FORE[0]]!.rotation.z = fore;
+    this.bones[ARM[1]]!.rotation.set(0, 0, 0);
+  }
+
+  /** Chôdza na mieste podľa fázy (scény mimo hry). */
   walk(step: number, swing = 0.6): void {
     const phase = step * Math.PI;
     const s = Math.sin(phase);
@@ -671,12 +722,87 @@ export class Figure {
       this.bones[ARM[i]!]!.rotation.set(0, 0, -s * side * swing * 0.3);
       this.bones[FORE[i]!]!.rotation.z = 0;
     });
+    this.grip();
+    this.bones[HIPS]!.position.copy(this.rest);
+    this.bones[HIPS]!.rotation.y = 0;
     this.bones[SPINE]!.rotation.set(0, s * swing * 0.25, 0);
     this.bones[HEAD]!.rotation.set(s * swing * 0.2, -s * swing * 0.2, 0);
   }
 
+  /** Rýchlosť a smer chôdze vyhladené v čase, natočenie bokov a fáza kroku. */
+  private readonly go = { x: NaN, z: 0, vx: 0, vz: 0, hips: 0, phase: 0, pace: 0, crouch: 0 };
+
+  /**
+   * Chôdza podľa skutočného pohybu. Boky a nohy sa natočia, kam postava ide, trup ostane
+   * otočený na `facing` (smer v rovine hry). Dozadu cúva, do strany prekračuje. Krok sa
+   * počíta z prejdenej vzdialenosti, preto sa nohy nekĺžu.
+   */
+  stride(x: number, z: number, facing: number, dt: number, gait: Gait): void {
+    const { go } = this;
+    const moved = Math.hypot(x - go.x, z - go.z);
+    if (!(moved < 2)) [go.x, go.z] = [x, z];
+    else if (dt > 0) {
+      const k = 1 - Math.exp(-14 * dt);
+      go.vx += ((x - go.x) / dt - go.vx) * k;
+      go.vz += ((z - go.z) / dt - go.vz) * k;
+      [go.x, go.z] = [x, z];
+      go.phase += (moved / gait.length) * Math.PI;
+    }
+    const speed = Math.hypot(go.vx, go.vz);
+    const smooth = 1 - Math.exp(-11 * dt);
+    go.pace += (Math.min(1, speed / gait.full) - go.pace) * smooth;
+    go.crouch += ((gait.crouch ?? 0) - go.crouch) * smooth;
+    const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
+    const way = speed > 0.25 ? wrap(Math.atan2(go.vz, go.vx) - facing) : go.hips;
+    // Za hranicou sa boky nepretáčajú, postava radšej cúva. Rezerva bráni preskakovaniu.
+    const backing = Math.abs(wrap(way - go.hips)) > Math.PI / 2 + 0.35;
+    const goal = backing ? wrap(way + Math.PI) : way;
+    const limit = 1.2;
+    const hips = speed > 0.25 ? Math.max(-limit, Math.min(limit, goal)) : 0;
+    go.hips += (hips - go.hips) * smooth;
+
+    const s = Math.sin(go.phase);
+    const swing = gait.swing * go.pace;
+    const off = way - go.hips;
+    const bend = go.crouch * 0.55;
+    THIGH.forEach((bone, i) => {
+      const side = i ? -1 : 1;
+      const drag = gait.drag === i ? 0.35 : 1;
+      const a = s * side * swing * drag;
+      const lift = Math.max(0, Math.cos(go.phase) * side) * swing * drag;
+      this.bones[bone]!.rotation.set(
+        -a * Math.sin(off) + side * 0.05,
+        0,
+        a * Math.cos(off) + bend + lift * 0.45,
+      );
+      this.bones[SHIN[i]!]!.rotation.z = -0.08 - bend * 1.9 - lift * 1.5;
+      this.bones[ARM[i]!]!.rotation.set(0, 0, -s * side * swing * 0.3);
+      this.bones[FORE[i]!]!.rotation.z = 0;
+    });
+    this.grip();
+    // Rozkročené alebo pokrčené nohy sú kratšie, telo klesne, aby stáli na zemi.
+    const leg = this.rest.y - 0.09;
+    this.bones[HIPS]!.position.y = this.rest.y - leg * (1 - Math.cos(s * swing) * Math.cos(bend));
+    this.bones[HIPS]!.rotation.y = -go.hips;
+    const lean = go.pace * gait.swing;
+    this.bones[SPINE]!.rotation.set(
+      Math.sin(way) * lean * 0.12,
+      go.hips + (this.held ? 0 : s * swing * 0.25),
+      -Math.cos(way) * lean * 0.16 - go.crouch * 0.3,
+    );
+    // Hlaveň ostane vodorovne aj v predklone.
+    if (this.held) this.arms.rotation.z = -this.bones[SPINE]!.rotation.z;
+    this.bones[HEAD]!.rotation.set(
+      this.held ? 0 : s * swing * 0.2,
+      this.held ? 0 : -s * swing * 0.2,
+      go.crouch * 0.25,
+    );
+  }
+
   /** Bezvládne telo na zemi: ruky, kolená a hlava padnú, ako vyjde. */
   relax(seed: number): void {
+    this.bones[HIPS]!.position.copy(this.rest);
+    this.bones[HIPS]!.rotation.y = 0;
     const r = (k: number) => limpness(seed, k);
     SIDES.forEach((side, i) => {
       this.bones[ARM[i]!]!.rotation.set(-side * (0.15 + r(i) * 1.3), 0, i ? -1.15 : -0.45);
@@ -724,34 +850,6 @@ export function zombie(kind: ZombieKind): Figure {
   return figure;
 }
 
-/** Zbraň v ruke, hlaveň v smere +x. */
-function weaponKit(weapon: WeaponId): Kit {
-  const kit = new Kit();
-  switch (weapon) {
-    case 'crowbar':
-      kit.box(0xc23a34, 1.1, 0.1, 0.1, 0.5, 0, 0).box(0xc23a34, 0.1, 0.1, 0.3, 1.05, 0, 0.1);
-      break;
-    case 'pistol':
-      kit
-        .box(0x2a2e3a, 0.5, 0.16, 0.12, 0.35, 0.02, 0)
-        .box(0x5a4030, 0.14, 0.2, 0.1, 0.16, -0.14, 0);
-      break;
-    case 'shotgun':
-      kit
-        .box(0x2a2e3a, 1.1, 0.12, 0.16, 0.6, 0.04, 0)
-        .box(0x8a5a34, 0.4, 0.16, 0.18, 0.55, -0.06, 0);
-      kit.box(0x8a5a34, 0.5, 0.2, 0.14, -0.1, -0.06, 0);
-      break;
-    case 'smg':
-      kit.box(0x2a2e3a, 0.8, 0.18, 0.16, 0.45, 0, 0).box(0x3a4054, 0.14, 0.4, 0.1, 0.4, -0.36, 0);
-      break;
-    case 'flamer':
-      kit.tube(0x8b93a6, 0.1, 1.1, 0.6, -0.5, 0, 6, 0.14, [0, 0, -Math.PI / 2]);
-      kit.box(0xe07a2e, 0.4, 0.28, 0.28, 0.1, -0.12, 0);
-  }
-  return kit;
-}
-
 /** Živý človek: bunda, vesta s vreckami, čisté farby bez hniloby. */
 function alive(jacket: number, vest: number, pants: number): Painter {
   const c = (hex: number) => new THREE.Color(hex);
@@ -774,6 +872,8 @@ function alive(jacket: number, vest: number, pants: number): Painter {
         return c(0x17130f);
       case 'pack':
         return c(0x5a4130).multiplyScalar(worn);
+      case 'plate':
+        return c(0x363b33).multiplyScalar(worn);
       case 'pouch':
         return c(0x3a3528).multiplyScalar(worn);
       case 'scalp':
@@ -802,102 +902,89 @@ const human = (painter: Painter, arms: Spec['arms'], extra?: Spec['extra']): Spe
   extra,
 });
 
-/** Hrdina: tmavomodrá bunda, vesta, batoh, baterka na pleci a zbraň, ktorú práve drží. */
-export function hero(weapons: readonly WeaponId[]) {
+/** Hrdina: modrá bunda, vesta, batoh, baterka na pleci a zbraň, ktorú práve drží. */
+export function hero(weapons: readonly WeaponId[], armour = false) {
+  const pouch = (x: number, y: number, z: number, r = 0.035): Blob => ({
+    a: [x, y, z],
+    b: [x + 0.005, y + 0.06, z],
+    ra: r,
+    rb: r,
+    bone: SPINE,
+    paint: 'pouch',
+    soft: 0.01,
+  });
+  const pad = (a: V3, b: V3, r: number, bone: number): Blob => ({
+    a,
+    b,
+    ra: r,
+    rb: r,
+    bone,
+    paint: 'plate',
+    soft: 0.012,
+  });
   const shape = model(
     human(
-      alive(0x2f646c, 0x20242a, 0x272c3a),
+      alive(0x2b545c, 0x20242a, 0x272c3a),
       [
         [
-          [0.27, 1.18, 0.26],
-          [0.6, 1.27, 0.03],
+          [0.3, 1.13, 0.24],
+          [0.58, 1.215, 0.02],
         ],
         [
-          [0.12, 1.14, 0.28],
-          [0.4, 1.24, 0.07],
+          [0.06, 1.13, 0.3],
+          [0.3, 1.19, 0.12],
         ],
       ],
       () => [
-        {
-          a: [-0.2, 1.1, -0.07],
-          b: [-0.2, 1.1, 0.07],
-          ra: 0.12,
-          rb: 0.12,
+        ...[1.1, 1.32].map((y, i): Blob => ({
+          a: [-0.2, y, -0.07],
+          b: [-0.2, y, 0.07],
+          ra: 0.12 - i * 0.01,
+          rb: 0.12 - i * 0.01,
           bone: SPINE,
           paint: 'pack',
           soft: 0.03,
-        },
-        {
-          a: [-0.2, 1.32, -0.07],
-          b: [-0.2, 1.32, 0.07],
-          ra: 0.11,
-          rb: 0.11,
-          bone: SPINE,
-          paint: 'pack',
-          soft: 0.05,
-        },
-        ...[-0.09, 0, 0.09].map((z): Blob => ({
-          a: [0.14, 1.13, z],
-          b: [0.145, 1.19, z],
-          ra: 0.035,
-          rb: 0.035,
-          bone: SPINE,
-          paint: 'pouch',
-          soft: 0.01,
         })),
+        ...[-0.09, 0, 0.09].map((z) => pouch(0.14, 1.13, z)),
+        // Kúpené pancierovanie vidno: pláty na hrudi, ramenách a kolenách.
+        ...(armour
+          ? [
+              pad([0.13, 1.27, -0.07], [0.13, 1.27, 0.07], 0.065, SPINE),
+              pad([0.12, 1.36, -0.05], [0.12, 1.36, 0.05], 0.055, SPINE),
+              ...SIDES.flatMap((side, i) => [
+                pad([0, 1.42, side * 0.22], [0, 1.37, side * 0.26], 0.075, ARM[i]!),
+                pad([0.09, 0.53, side * 0.12], [0.085, 0.45, side * 0.12], 0.055, SHIN[i]!),
+              ]),
+            ]
+          : []),
       ],
     ),
   );
   const figure = new Figure(shape);
+  figure.hold('pistol');
   const guns = new Map<WeaponId, THREE.Mesh>();
   for (const id of weapons) {
-    const mesh = weaponKit(id).mesh();
-    mesh.position.set(0.4, -0.14, 0.03);
-    mesh.scale.set(0.9, 0.75, 0.75);
+    const mesh = weapon(id);
+    mesh.position.set(0.365, -0.185, 0.115);
+    mesh.scale.setScalar(1.35);
     figure.arms.add(mesh);
     guns.set(id, mesh);
   }
+  // Oči a obočie: živý sa má na prvý pohľad líšiť od mŕtvych.
+  const face = new Kit(true);
+  for (const z of SIDES)
+    face
+      .add(new THREE.SphereGeometry(0.0135, 10, 8), 0xcfc8bc, 0.203, 1.68, z * 0.04)
+      .add(new THREE.SphereGeometry(0.0075, 8, 6), 0x1c1410, 0.2125, 1.68, z * 0.04)
+      .box(0x24170f, 0.012, 0.008, 0.04, 0.21, 1.703, z * 0.042, [z * 0.12, 0, 0]);
+  const eyes = face.mesh(LIT, false);
+  eyes.scale.setScalar(shape.tall);
+  eyes.position.copy(shape.joints[HEAD]!).negate();
+  figure.bones[HEAD]!.add(eyes);
+  const lamp = shoulderLamp();
+  lamp.position.copy(figure.lamp);
+  figure.bones[SPINE]!.add(lamp);
   return { figure, guns };
-}
-
-/** Veci na zemi. */
-export function pickup(kind: Pickup['kind'], weapon?: WeaponId): THREE.Mesh {
-  const kit = new Kit(true);
-  switch (kind) {
-    case 'health':
-      kit
-        .box(0xf4f6fa, 0.9, 0.6, 0.7)
-        .box(0xe03a3a, 0.5, 0.05, 0.16, 0, 0.6, 0)
-        .box(0xe03a3a, 0.16, 0.05, 0.5, 0, 0.6, 0);
-      break;
-    case 'ammo':
-      kit.box(0x5f7a3e, 0.8, 0.5, 0.5);
-      for (const i of [-0.24, 0, 0.24]) kit.tube(0xe0b040, 0.09, 0.4, i, 0.46, 0, 6, 0.04);
-      break;
-    case 'cash':
-      kit
-        .box(0x4fae5a, 0.8, 0.16, 0.45)
-        .box(0x6fcf78, 0.7, 0.14, 0.42, 0.05, 0.16, 0.03)
-        .box(0xf0e8c8, 0.16, 0.34, 0.48);
-      break;
-    case 'grenade':
-      kit.rock(0x4f7a45, 0.32, 0, 0.32, 0, 1).box(0xc8ccd6, 0.16, 0.2, 0.16, 0, 0.6, 0);
-      break;
-    case 'battery':
-      kit
-        .tube(0x2f66b0, 0.24, 0.6, 0, 0, 0, 8)
-        .tube(0xe0b72e, 0.25, 0.24, 0, 0.6, 0, 8)
-        .tube(0xcdd6e2, 0.1, 0.1, 0, 0.84, 0, 6);
-      break;
-    case 'weapon': {
-      const mesh = weaponKit(weapon ?? 'pistol').mesh();
-      mesh.scale.setScalar(1.1);
-      return mesh;
-    }
-  }
-  const mesh = kit.mesh();
-  mesh.scale.setScalar(0.68);
-  return mesh;
 }
 
 export function helicopter() {

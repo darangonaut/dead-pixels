@@ -1,4 +1,4 @@
-import { ALARM_TIME, type GameEvent } from '@/game/game';
+import { ALARM_TIME, type GameEvent, type Zombie, type ZombieKind } from '@/game/game';
 
 /**
  * Zvuky generované v prehliadači (Web Audio): výstrely, zásahy, zombie, predmety
@@ -18,6 +18,12 @@ export class Sound {
   private nextTime = 0;
   /** Húkajúce alarmy áut (aby sa dali umlčať po návrate na kontrolný bod). */
   private sirens = new Map<number, { osc: OscillatorNode; gain: GainNode }>();
+
+  // --- Zvuky z tmy ---
+  /** Kedy sa ktorá zombie znova ozve a ktorý krok už zaznel. */
+  private readonly voices = new Map<number, { wait: number; step: number }>();
+  private distant = 9;
+  private ownStep = 0;
 
   /** Prehliadač povolí zvuk až po interakcii hráča. */
   start(): void {
@@ -262,6 +268,200 @@ export class Sound {
     wind.start();
   }
 
+  /**
+   * Výstup umiestnený v priestore okolo hráča: hore na obrazovke je vpredu, vľavo vľavo.
+   * Z diaľky je zvuk tichší a dutejší. `null` = nepočuť.
+   */
+  private from(dx: number, dy: number, reach: number, gain: number): AudioNode | null {
+    const ctx = this.ctx!;
+    const d = Math.hypot(dx, dy);
+    const near = 1 - d / reach;
+    if (near <= 0) return null;
+    const dull = ctx.createBiquadFilter();
+    dull.type = 'lowpass';
+    dull.frequency.value = 350 + 5200 * near ** 2;
+    const volume = ctx.createGain();
+    volume.gain.value = gain * near ** 1.4;
+    const place = ctx.createPanner();
+    place.panningModel = 'HRTF';
+    // Hlasitosť riešime sami, panner určuje len smer. Úplne zblízka je zvuk uprostred.
+    place.rolloffFactor = 0;
+    const far = Math.max(d, 1);
+    place.positionX.value = (dx / far) * Math.min(1, d / 24);
+    place.positionZ.value = (dy / far) * Math.min(1, d / 24);
+    place.positionY.value = d < 24 ? 0.4 : 0;
+    dull.connect(volume).connect(place).connect(this.master!);
+    return dull;
+  }
+
+  /** Šum cez pásmový filter: dych, šúchanie, dupnutie. */
+  private hiss(
+    out: AudioNode,
+    at: number,
+    duration: number,
+    freq: number,
+    q: number,
+    gain: number,
+  ): void {
+    const ctx = this.ctx!;
+    const src = ctx.createBufferSource();
+    src.buffer = this.noise;
+    src.loop = true;
+    const band = ctx.createBiquadFilter();
+    band.type = 'bandpass';
+    band.frequency.value = freq;
+    band.Q.value = q;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, at);
+    g.gain.linearRampToValueAtTime(gain, at + duration * 0.3);
+    g.gain.linearRampToValueAtTime(0.0001, at + duration);
+    src.connect(band).connect(g).connect(out);
+    src.start(at, Math.random() * 0.8, duration + 0.02);
+  }
+
+  /** Hrdelný ston: chrapľavé hlasivky cez dutinu úst, ktorá sa pomaly otvára. */
+  private growl(kind: ZombieKind, dx: number, dy: number, gain: number): void {
+    const heavy = kind === 'brute' || kind === 'boss';
+    const out = this.from(dx, dy, heavy ? 340 : 270, gain * (heavy ? 1.5 : 1.1));
+    if (!out) return;
+    const ctx = this.ctx!;
+    const t = ctx.currentTime;
+    const base =
+      { walker: 88, runner: 150, brute: 52, exploder: 70, spitter: 118, boss: 42 }[kind] *
+      (0.88 + Math.random() * 0.26);
+    const long = kind === 'runner' ? 0.5 + Math.random() * 0.4 : 1 + Math.random() * 1.1;
+    const cords = ctx.createOscillator();
+    cords.type = 'sawtooth';
+    cords.frequency.setValueAtTime(base * 0.85, t);
+    cords.frequency.linearRampToValueAtTime(base * (1.1 + Math.random() * 0.25), t + long * 0.35);
+    cords.frequency.linearRampToValueAtTime(base * 0.68, t + long);
+    // Chrapot: hlas sa nepravidelne trhá.
+    const rasp = ctx.createGain();
+    rasp.gain.value = 0.5;
+    const rattle = ctx.createOscillator();
+    rattle.type = 'square';
+    rattle.frequency.setValueAtTime(19 + Math.random() * 14, t);
+    rattle.frequency.linearRampToValueAtTime(11 + Math.random() * 8, t + long);
+    const depth = ctx.createGain();
+    depth.gain.value = 0.42;
+    rattle.connect(depth).connect(rasp.gain);
+    cords.connect(rasp);
+    const mouth = ctx.createGain();
+    mouth.gain.setValueAtTime(0.0001, t);
+    mouth.gain.linearRampToValueAtTime(0.55, t + long * 0.25);
+    mouth.gain.linearRampToValueAtTime(0.0001, t + long);
+    for (const [from, to, q] of [
+      [310, 520, 5],
+      [780, 1050, 7],
+      [2300, 2150, 9],
+    ] as const) {
+      const formant = ctx.createBiquadFilter();
+      formant.type = 'bandpass';
+      formant.frequency.setValueAtTime(from, t);
+      formant.frequency.linearRampToValueAtTime(to, t + long * 0.4);
+      formant.frequency.linearRampToValueAtTime(from * 0.9, t + long);
+      formant.Q.value = q;
+      rasp.connect(formant).connect(mouth);
+    }
+    mouth.connect(out);
+    this.hiss(out, t, long, kind === 'spitter' ? 2600 : 1300, 1.2, 0.09);
+    cords.start(t);
+    rattle.start(t);
+    cords.stop(t + long + 0.05);
+    rattle.stop(t + long + 0.05);
+  }
+
+  /** Dych: nádych a dlhší chrčivý výdych. */
+  private breath(kind: ZombieKind, dx: number, dy: number): void {
+    const out = this.from(dx, dy, 170, 0.8);
+    if (!out) return;
+    const t = this.ctx!.currentTime;
+    const deep = kind === 'brute' || kind === 'boss' ? 0.55 : 1;
+    this.hiss(out, t, 0.55, 1500 * deep, 2.5, 0.12);
+    this.hiss(out, t + 0.7, 0.95, 800 * deep, 2.2, 0.2);
+    for (let i = 0; i < 6; i++)
+      this.hiss(out, t + 0.8 + i * 0.09 + Math.random() * 0.05, 0.035, 520 * deep, 6, 0.3);
+  }
+
+  private footstep(kind: ZombieKind, dx: number, dy: number, odd: boolean): void {
+    const heavy = kind === 'brute' || kind === 'boss';
+    const out = this.from(dx, dy, heavy ? 230 : 140, heavy ? 1.6 : 0.6);
+    if (!out) return;
+    const t = this.ctx!.currentTime;
+    // Chodec jednu nohu vlečie, bežec cupká, obor dupe.
+    if (kind === 'walker' && odd) this.hiss(out, t, 0.34, 950, 0.8, 0.22);
+    else this.hiss(out, t, heavy ? 0.16 : 0.07, heavy ? 85 : 210, 1.2, heavy ? 1.5 : 0.8);
+  }
+
+  /** Vzdialené mesto: zavýjanie, plech, pád skla. Zakaždým odinakiaľ. */
+  private faraway(): void {
+    const a = Math.random() * Math.PI * 2;
+    const [dx, dy] = [Math.cos(a) * 150, Math.sin(a) * 150];
+    const pick = Math.random();
+    if (pick < 0.45) return this.growl(Math.random() < 0.5 ? 'walker' : 'brute', dx, dy, 0.8);
+    const out = this.from(dx, dy, 420, 0.5);
+    if (!out) return;
+    const t = this.ctx!.currentTime;
+    if (pick < 0.75)
+      for (const f of [173, 291, 437, 618])
+        this.hiss(out, t, 1.1 + Math.random() * 0.5, f * (0.9 + Math.random() * 0.2), 45, 1.3);
+    else
+      for (let i = 0; i < 7; i++)
+        this.hiss(
+          out,
+          t + i * 0.05 + Math.random() * 0.06,
+          0.07,
+          2600 + Math.random() * 2800,
+          14,
+          0.7,
+        );
+  }
+
+  /**
+   * Zvuky z tmy, volá sa každú snímku hry: kroky, dych a stony najbližších zombie podľa smeru,
+   * odkiaľ idú. Falošný mŕtvy mlčí, nesmie sa prezradiť.
+   */
+  night(
+    zombies: readonly Zombie[],
+    player: { x: number; y: number; step: number; sneaking: boolean },
+    dt: number,
+  ): void {
+    if (!this.ctx || this.muted) return;
+    const near = zombies
+      .filter((z) => z.hp > 0 && z.state !== 'lying')
+      .map((z) => ({ z, dx: z.x - player.x, dy: z.y - player.y }))
+      .map((one) => ({ ...one, d: Math.hypot(one.dx, one.dy) }))
+      .filter(({ d }) => d < 260)
+      .sort((a, b) => a.d - b.d)
+      .slice(0, 6);
+    for (const { z, dx, dy, d } of near) {
+      // Krok v 3D je pomalší než fáza pixelovej animácie, zvuk ide podľa neho.
+      const walked = Math.floor(z.step * 0.6);
+      let one = this.voices.get(z.id);
+      if (!one) this.voices.set(z.id, (one = { wait: 0.6 + Math.random() * 4, step: walked }));
+      if (walked !== one.step) {
+        one.step = walked;
+        if (!z.crawl) this.footstep(z.kind, dx, dy, walked % 2 !== 0);
+      }
+      if ((one.wait -= dt) > 0) continue;
+      // Kto o hráčovi vie, ozýva sa častejšie; v dave každý menej, aby nevznikol hluk.
+      one.wait = ((z.aware ? 2.4 : 4.5) + Math.random() * 5) * (0.7 + near.length * 0.18);
+      if (d < 130 && Math.random() < 0.55) this.breath(z.kind, dx, dy);
+      else this.growl(z.kind, dx, dy, z.aware ? 1 : 0.65);
+    }
+    if (this.voices.size > 200) this.voices.clear();
+    // Vlastné kroky sú tiché, pri plížení ich nepočuť.
+    const own = Math.floor(player.step * 0.47);
+    if (own !== this.ownStep) {
+      this.ownStep = own;
+      if (!player.sneaking) this.hiss(this.master!, this.ctx.currentTime, 0.06, 260, 1, 0.1);
+    }
+    if ((this.distant -= dt) <= 0) {
+      this.distant = 11 + Math.random() * 16;
+      if (!near.length || near[0]!.d > 110) this.faraway();
+    }
+  }
+
   /** Tlkot srdca pri nízkom zdraví (dva tlmené údery). */
   heartbeat(): void {
     if (!this.ctx || this.muted) return;
@@ -294,14 +494,9 @@ export class Sound {
           this.tone('square', 180, 80, 0.18, 0.18);
           this.burst(0.12, 900, 0.3);
           break;
-        case 'groan': {
-          const d = Math.hypot(e.x - listener.x, e.y - listener.y);
-          const vol = Math.max(0, 1 - d / 240) * (e.kind === 'brute' ? 0.3 : 0.18);
-          if (vol <= 0.01) break;
-          const base = e.kind === 'brute' ? 70 : e.kind === 'runner' ? 160 : 110;
-          this.tone('sawtooth', base * (0.9 + Math.random() * 0.2), base * 0.7, 0.7, vol);
+        case 'groan':
+          this.growl(e.kind, e.x - listener.x, e.y - listener.y, 1);
           break;
-        }
         case 'pickup':
           this.tone('square', 520, 880, 0.12, 0.12);
           break;

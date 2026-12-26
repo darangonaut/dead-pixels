@@ -1,0 +1,459 @@
+/* Vzhľad 3D verzie: scény kreslí Stage, tu je písmo a rozloženie. Pixelová verzia ostáva v styles.css. */
+body.solid {
+  --ink: #050608;
+  --text: #ddd6c8;
+  --muted: #8f8c86;
+  --red: #a3161c;
+  --amber: #e0a95a;
+  --line: rgb(221 214 200 / 16%);
+  --pixel: 'Barlow Condensed', 'Arial Narrow', sans-serif;
+  font-weight: 500;
+}
+
+.solid #start > .stage,
+.solid #done > .stage {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+}
+
+.solid button {
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  background: rgb(10 11 14 / 72%);
+  border: 1px solid var(--line);
+  border-radius: 2px;
+  box-shadow: none;
+  transition:
+    background 0.15s,
+    border-color 0.15s;
+}
+
+.solid button:hover:not(:disabled),
+.solid button:focus-visible {
+  background: rgb(38 34 32 / 85%);
+  border-color: rgb(221 214 200 / 50%);
+  outline: none;
+}
+
+.solid button.big {
+  padding: 12px 44px 13px;
+  font-size: 27px;
+  font-weight: 800;
+  color: #f3ebdd;
+  letter-spacing: 0.08em;
+  background: #8c1016;
+  border-color: #b52a2c;
+  box-shadow: 0 0 34px rgb(150 10 16 / 32%);
+}
+
+.solid button.big:hover:not(:disabled),
+.solid button.big:focus-visible {
+  background: #b0181e;
+  border-color: #f0c0a8;
+}
+
+.solid h1,
+.solid .dead,
+.solid #daily h1 {
+  font-weight: 800;
+  line-height: 1;
+  color: var(--text);
+  letter-spacing: 0.03em;
+  text-shadow: 0 2px 22px #000;
+  text-transform: uppercase;
+}
+
+.solid .dead {
+  font-size: 84px;
+  color: var(--red);
+}
+
+.solid .screen {
+  background: radial-gradient(circle at 50% 45%, rgb(4 5 7 / 62%), rgb(2 3 4 / 94%) 75%);
+}
+
+/* --- Úvod: ponuka vľavo, hrdina s baterkou vpravo --- */
+.solid #start {
+  gap: 10px;
+  align-items: flex-start;
+  padding: 5vh 7vw 9vh;
+  text-align: left;
+  background: #04060a;
+}
+
+.solid .title-bg {
+  display: none;
+}
+
+.solid #start::before {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  content: '';
+  background:
+    linear-gradient(90deg, rgb(3 4 6 / 58%), transparent 46%),
+    radial-gradient(ellipse at 55% 45%, transparent 55%, rgb(0 0 0 / 65%) 100%);
+  z-index: 1;
+}
+
+.solid #start > :not(.title-bg, .stage) {
+  z-index: 2;
+}
+
+.solid #start .logo {
+  width: min(66vw, 700px, 96vh);
+  margin: 0 0 -1.2vh -14px;
+  image-rendering: auto;
+  visibility: visible;
+  /* V tme nápis len tušiť, naplno ho ukáže baterka. */
+  filter: brightness(0.85) drop-shadow(0 0 14px rgb(0 0 0 / 80%));
+}
+
+.solid #start::after {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  content: '';
+  background: radial-gradient(
+    circle at var(--torch-x, 50%) var(--torch-y, 40%),
+    rgb(255 226 170 / calc(var(--torch, 1) * 9%)),
+    transparent 260px
+  );
+}
+
+.solid .tagline {
+  margin: 0 0 2.4vh;
+  font-size: 23px;
+  color: #c4bcae;
+  letter-spacing: 0.02em;
+}
+
+.solid #start > button {
+  min-width: 270px;
+  padding: 9px 20px;
+  font-size: 19px;
+  text-align: left;
+}
+
+.solid #start > button.big {
+  padding: 11px 20px 13px;
+  font-size: 32px;
+}
+
+.solid #start > button.continue:not([hidden]) + .play {
+  color: var(--text);
+  background: rgb(10 11 14 / 72%);
+  border-color: var(--line);
+  box-shadow: none;
+}
+
+.solid .daily {
+  color: var(--amber);
+}
+
+.solid #start > .langs {
+  position: absolute;
+  top: 26px;
+  right: 30px;
+}
+
+.solid .langs button {
+  font-size: 16px;
+}
+
+.solid #start > .controls {
+  position: absolute;
+  right: 7vw;
+  bottom: 24px;
+  left: 7vw;
+  font-size: 16px;
+}
+
+.solid .best {
+  font-size: 17px;
+}
+
+/* --- Medzi úrovňami: hrdina v úkryte vľavo, ponuka vpravo --- */
+.solid #done {
+  gap: 0;
+  align-items: stretch;
+  justify-content: flex-start;
+  padding: 4.5vh 4vw 4vh;
+  text-align: left;
+  background: #030406;
+}
+
+.solid #done::before {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  content: '';
+  background:
+    linear-gradient(270deg, rgb(3 4 6 / 90%) 34%, transparent 66%),
+    linear-gradient(0deg, rgb(3 4 6 / 80%), transparent 34%),
+    linear-gradient(180deg, rgb(3 4 6 / 66%), transparent 26%);
+}
+
+.solid #done > :not(.stage) {
+  position: relative;
+  z-index: 2;
+}
+
+.solid .done-title {
+  font-size: 50px;
+}
+
+.solid .done-summary {
+  margin-top: 6px;
+  font-size: 21px;
+  color: #b9b2a5;
+}
+
+.solid .outfit {
+  flex: 1;
+  gap: 0;
+  width: auto;
+  max-height: none;
+  margin-top: -5vh;
+}
+
+.solid .hero-panel {
+  flex: 0 0 44%;
+  align-items: flex-start;
+  justify-content: flex-end;
+  padding: 0;
+  background: none;
+  box-shadow: none;
+}
+
+.solid .hero {
+  display: none;
+}
+
+.solid .hero-stats {
+  width: 200px;
+  font-size: 18px;
+}
+
+.solid .hero-stats li {
+  border-color: var(--line);
+}
+
+.solid .hero-stats li.up,
+.solid .shop .item.maxed .price {
+  color: var(--amber);
+}
+
+.solid .done-cash {
+  font-size: 25px;
+  font-weight: 600;
+  color: var(--amber);
+}
+
+.solid .shop {
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 8px;
+  scrollbar-width: thin;
+  scrollbar-color: #4a4640 transparent;
+}
+
+.solid .shop .item {
+  grid-template-columns: 66px 1fr auto;
+  gap: 14px;
+  padding: 6px 16px 6px 6px;
+  letter-spacing: 0;
+}
+
+.solid .shop .item:hover:not(:disabled, .poor),
+.solid .shop .item:focus-visible {
+  background: rgb(60 46 32 / 70%);
+  border-color: var(--amber);
+  box-shadow: none;
+}
+
+.solid .shop .icon {
+  width: 66px;
+  height: 66px;
+  image-rendering: auto;
+  background: #15161a;
+  border-radius: 1px;
+  box-shadow: none;
+}
+
+.solid .shop .name {
+  font-size: 21px;
+  line-height: 1.1;
+}
+
+.solid .shop .desc {
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 1.15;
+  color: #a09b92;
+}
+
+.solid .shop .pips i {
+  width: 20px;
+  height: 3px;
+  background: #3a3834;
+}
+
+.solid .shop .pips i.on {
+  background: var(--amber);
+  box-shadow: none;
+}
+
+.solid .shop .price {
+  font-size: 21px;
+  color: var(--text);
+}
+
+.solid .shop .item.poor .price {
+  color: #d0443f;
+}
+
+.solid #done .next {
+  align-self: flex-end;
+  margin-top: 16px;
+}
+
+/* --- Počas hry --- */
+.solid .hp,
+.solid .bat,
+.solid .boss-hp {
+  background: rgb(0 0 0 / 60%);
+  box-shadow: 0 0 0 1px var(--line);
+}
+
+.solid .hp {
+  width: 190px;
+  height: 9px;
+}
+
+.solid .bat {
+  width: 190px;
+  height: 4px;
+}
+
+.solid .hp-fill,
+.solid .bat-fill {
+  box-shadow: none;
+}
+
+.solid .bat-fill {
+  background: var(--amber);
+}
+
+.solid .weapon,
+.solid .cash {
+  font-size: 21px;
+  font-weight: 600;
+}
+
+.solid .cash {
+  color: #a9b795;
+}
+
+.solid .ammo,
+.solid .wave-label,
+.solid .record,
+.solid #toast,
+.solid .daily-history li.today {
+  color: var(--amber);
+}
+
+.solid .wave-label {
+  font-size: 25px;
+  font-weight: 600;
+}
+
+.solid .stats {
+  font-size: 18px;
+}
+
+.solid #banner {
+  font-size: 58px;
+  font-weight: 800;
+  color: #c4242a;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.solid #toast {
+  font-size: 24px;
+  font-weight: 600;
+}
+
+.solid .boss-name {
+  font-size: 23px;
+  font-weight: 600;
+}
+
+.solid .summary,
+.solid #paused button:not(.big),
+.solid #victory button:not(.big),
+.solid #daily button:not(.big),
+.solid .paused-hint,
+.solid .victory-story,
+.solid #daily p {
+  font-size: 20px;
+}
+
+.solid #daily button:not(.big) {
+  padding: 8px 18px;
+}
+
+.solid .daily-history {
+  font-size: 18px;
+}
+
+/* Nižšie okno: menšie nadpisy, nech sa ponuka zmestí. */
+@media (max-height: 640px) {
+  .solid #start .logo {
+    width: min(60vw, 74vh);
+  }
+
+  .solid .tagline {
+    margin-bottom: 0;
+    font-size: 18px;
+  }
+
+  .solid #start > button.big {
+    padding: 6px 18px;
+    font-size: 24px;
+  }
+
+  .solid #start > button {
+    padding: 5px 18px;
+    font-size: 16px;
+  }
+
+  .solid .done-title {
+    font-size: 34px;
+  }
+
+  .solid .outfit {
+    margin-top: 0;
+  }
+}
+
+/* Úzke okno: hrdina zmizne za ponukou, čísla ostanú. */
+@media (max-width: 860px) {
+  .solid .outfit {
+    flex-direction: column;
+    gap: 12px;
+    margin-top: 12px;
+  }
+
+  .solid .hero-panel {
+    flex: 0 0 auto;
+  }
+
+  .solid #done::before {
+    background: rgb(3 4 6 / 78%);
+  }
+}

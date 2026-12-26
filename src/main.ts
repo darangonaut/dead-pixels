@@ -1,6 +1,10 @@
 import '@fontsource/pixelify-sans/400.css';
 import '@fontsource/pixelify-sans/700.css';
+import '@fontsource/barlow-condensed/500.css';
+import '@fontsource/barlow-condensed/600.css';
+import '@fontsource/barlow-condensed/800.css';
 import './styles.css';
+import './solid.css';
 import { Sound } from './audio/audio';
 import { BATTERY_LOW, Game, type Carry, type GameEvent } from './game/game';
 import { districtOf, FINAL_LEVEL } from './game/map';
@@ -29,8 +33,9 @@ import { drawHero, drawIcon, type IconId } from './render/hero';
 import { Controls } from './input/input';
 import { Renderer } from './render/renderer';
 import type { View } from './render/view';
+import type { Stage } from './render3d/stage';
 import { getLanguage, setLanguage, t, type Language } from './ui/i18n';
-import { drawLogo } from './ui/logo';
+import { drawBloodLogo, drawLogo } from './ui/logo';
 import { TitleScene } from './ui/title';
 
 const $ = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
@@ -156,6 +161,11 @@ async function toggleStyle(): Promise<void> {
     // úložisko nedostupné
   }
   renderTexts();
+  if (!done.hidden) {
+    if (solid && shopCarry) (await loadStage())?.shop(done, shopCarry);
+    else stage?.stop();
+    renderShop();
+  } else if (!game) void showTitle();
   if (game && renderer) {
     const current = game;
     renderer.destroy();
@@ -197,12 +207,38 @@ focusBtn.addEventListener('pointerdown', (e) => {
 
 const logoCanvas = drawLogo();
 const logoImg = $<HTMLImageElement>('.logo');
-logoImg.src = logoCanvas.toDataURL();
 // Živé pozadie úvodnej obrazovky (kužeľ baterky cez logo, občas zombie).
 const title = new TitleScene(start, logoImg, logoCanvas);
-title.start();
+
+// Úvod a obchod v 3D majú vlastnú scénu; načíta sa len pri 3D vzhľade.
+let stage: Stage | null = null;
+let bloodLogo: string | null = null;
+async function loadStage(): Promise<Stage | null> {
+  try {
+    stage ??= new (await import('./render3d/stage')).Stage();
+  } catch {
+    // Bez WebGL ostane tmavé pozadie, ponuka funguje ďalej.
+  }
+  return stage;
+}
+async function showTitle(): Promise<void> {
+  if (!solid) {
+    stage?.stop();
+    logoImg.src = logoCanvas.toDataURL();
+    title.start();
+    return;
+  }
+  title.stop();
+  bloodLogo ??= (await drawBloodLogo()).toDataURL();
+  if (!solid) return;
+  logoImg.src = bloodLogo;
+  start.style.setProperty('--logo', `url(${bloodLogo})`);
+  const view = await loadStage();
+  if (solid && !game) await view?.title(start);
+}
 
 function renderTexts(): void {
+  document.body.classList.toggle('solid', solid);
   $('.tagline').textContent = t('tagline');
   $('.play').textContent = t('play');
   $('.again').textContent = t('again');
@@ -246,6 +282,7 @@ document.querySelectorAll<HTMLButtonElement>('.langs button').forEach((b) =>
   }),
 );
 renderTexts();
+void showTitle();
 
 let bannerTimer = 0;
 function showBanner(text: string, seconds = 2): void {
@@ -295,6 +332,7 @@ async function newGame(
   start.hidden = true;
   dailyScreen.hidden = true;
   title.stop();
+  stage?.stop();
   over.hidden = true;
   done.hidden = true;
   victory.hidden = true;
@@ -491,7 +529,8 @@ function renderOutfit(preview: ShopItemId | null): void {
   const carry = shopCarry;
   const look = (preview && buy({ ...carry, cash: 1e9 }, shopLevel, preview)) || carry;
   const hero = $<HTMLCanvasElement>('.hero');
-  paint(hero, drawHero(look));
+  if (solid) stage?.look(look);
+  else paint(hero, drawHero(look));
   hero.classList.toggle('preview', look !== carry);
   const rows: [string, (c: Carry) => string][] = [
     [t('statHealth'), (c) => String(maxHpFor(c.upgrades))],
@@ -554,7 +593,8 @@ function renderShop(): void {
     const price = document.createElement('span');
     price.className = 'price';
     price.textContent = item.available ? `${item.cost} $` : t('shopMax');
-    button.append(icon(item.id as IconId), info, price);
+    const image = solid && stage ? stage.icon(item.id) : icon(item.id as IconId);
+    button.append(image, info, price);
     button.addEventListener('click', () => {
       const next = buy(carry, shopLevel, item.id);
       if (!next) return;
@@ -642,7 +682,7 @@ $('.to-menu').addEventListener('click', () => {
   showTouchButtons(false);
   $('#lowhp').classList.remove('on');
   start.hidden = false;
-  title.start();
+  void showTitle();
   renderTexts();
 });
 // Prepnutie karty / minimalizovanie okna hru pozastaví.
@@ -787,9 +827,15 @@ function react(events: GameEvent[], g: Game): void {
         shopLevel = g.level + 1;
         banner.classList.remove('show');
         toast.classList.remove('show');
-        renderShop();
         done.hidden = false;
         showTouchButtons(false);
+        if (solid)
+          void loadStage().then((view) => {
+            // Medzitým mohol hráč prepnúť vzhľad alebo pokračovať.
+            if (solid && !done.hidden && shopCarry) view?.shop(done, shopCarry);
+            renderShop();
+          });
+        else renderShop();
       }, 900);
     }
     if (e.type === 'hurt') {
@@ -868,6 +914,7 @@ function frame(now: number): void {
       }
     }
     r.render(dt);
+    sound.night(game.zombies, game.player, dt);
     sound.setIntensity(game.boss ? 2 : game.hordeRemaining !== null ? 1 : 0);
     updateHud(game);
     // Málo zdravia: okraje obrazovky pulzujú a bije srdce.

@@ -13,7 +13,18 @@ import {
 import { WEAPON_ORDER } from '@/game/weapons';
 import type { View } from '@/render/view';
 import { buildCity, type City } from './city';
-import { helicopter, hero, MOODS, pickup, prepare, survivor, zombie, type Figure } from './figures';
+import { Fire } from './fire';
+import { pickup } from './gear';
+import {
+  helicopter,
+  hero,
+  MOODS,
+  prepare,
+  survivor,
+  zombie,
+  type Figure,
+  type Gait,
+} from './figures';
 import { GLOW, Kit, U, splat } from './kit';
 
 const FOV = 28;
@@ -32,6 +43,19 @@ const CORPSES = 90;
 const STAINS = 500;
 const BITS = 500;
 
+const RUN: Gait = { length: 1.9, swing: 0.72, full: 6 };
+const SNEAK: Gait = { length: 1, swing: 0.42, full: 2.5, crouch: 1 };
+const GAITS: Record<ZombieKind, Gait> = {
+  walker: { length: 0.75, swing: 0.4, full: 1.5 },
+  runner: { length: 1.5, swing: 0.75, full: 4 },
+  brute: { length: 1.15, swing: 0.42, full: 1.8 },
+  exploder: { length: 0.75, swing: 0.38, full: 1.5 },
+  spitter: { length: 0.95, swing: 0.45, full: 2 },
+  boss: { length: 1.5, swing: 0.48, full: 2.5 },
+};
+/** Chodci vlečú za sebou jednu nohu, každý inú. */
+const DRAGGING = [0, 1].map((drag): Gait => ({ ...GAITS.walker, drag }));
+
 interface Bit {
   x: number;
   y: number;
@@ -45,7 +69,6 @@ interface Bit {
   life: number;
   /** Po dopade nechá škvrnu. */
   stain: boolean;
-  gravity: number;
 }
 
 interface Fall {
@@ -82,6 +105,7 @@ export class Renderer3D implements View {
   private readonly hits = new Map<number, number>();
   private falls: Fall[] = [];
   private corpses: Figure[] = [];
+  private readonly fires = new Fire();
   private bits: Bit[] = [];
   private bitMesh!: THREE.InstancedMesh;
   private stainMesh!: THREE.InstancedMesh;
@@ -178,6 +202,7 @@ export class Renderer3D implements View {
     this.bitMesh.frustumCulled = this.stainMesh.frustumCulled = false;
     // Hráč nesie svetlo, vlastným tieňom by si zakryl výhľad.
     this.player.figure.root.traverse((one) => (one.castShadow = false));
+    this.scene.add(this.fires.points);
     this.scene.add(this.bitMesh, this.stainMesh, this.player.figure.root, this.arrow, this.spot);
 
     if (this.game.level === 10) {
@@ -267,6 +292,7 @@ export class Renderer3D implements View {
     const { clientWidth: w, clientHeight: h } = this.host;
     if (!w || !h) return;
     this.gl.setSize(w, h);
+    this.fires.fit(h * this.gl.getPixelRatio(), FOV);
     this.camera.aspect = w / h;
     // Na výšku držaná obrazovka potrebuje odstup, inak by bolo vidieť len pár políčok.
     this.camera.updateProjectionMatrix();
@@ -293,8 +319,9 @@ export class Renderer3D implements View {
           this.flash(e.x, e.y, big ? 13 : 10, 0xffd080, big ? 0.09 : 0.06);
           for (const hit of e.hits) {
             this.tracer(e, hit);
-            this.burst(hit.x, hit.y, 2, 0xffe070, 5, 0.18, 0.07, false);
+            this.sparks(hit.x, hit.y, 3, 4);
           }
+          this.muzzle(e.x, e.y, e.angle, big ? 2.6 : 1.6);
           this.shake = Math.max(this.shake, big ? 3 : e.weapon === 'smg' ? 0.8 : 1.2);
           const recoil = big ? 5 : e.weapon === 'smg' ? 1.2 : 2;
           this.kick.x -= Math.cos(e.angle) * recoil;
@@ -348,8 +375,8 @@ export class Renderer3D implements View {
           this.shake = Math.max(this.shake, 5);
           this.freeze = Math.max(this.freeze, 0.05);
           this.stain(e.x, e.y, 2.6, 0x15130f);
-          this.burst(e.x, e.y, 22, 0xffa030, 13, 0.6, 0.32, false);
-          this.burst(e.x, e.y, 14, 0x3a3230, 10, 0.9, 0.3, false);
+          this.fires.explode(e.x * U, e.y * U);
+          this.burst(e.x, e.y, 12, 0x2a2422, 10, 0.9, 0.16, false);
           break;
         case 'splash':
           this.burst(e.x, e.y, 6, 0x8ae04a, 5, 0.5, 0.12, true);
@@ -361,8 +388,7 @@ export class Renderer3D implements View {
           break;
         }
         case 'flame':
-          for (let i = 0; i < 3; i++)
-            this.fire(e.x, e.y, e.angle + (Math.random() - 0.5) * 0.6, 22 + Math.random() * 10);
+          this.jet(e.x, e.y, e.angle);
           this.flash(
             e.x + Math.cos(e.angle) * 24,
             e.y + Math.sin(e.angle) * 24,
@@ -440,29 +466,58 @@ export class Renderer3D implements View {
         age: 0,
         life,
         stain,
-        gravity: 18,
       });
     }
   }
 
-  private fire(x: number, y: number, angle: number, speed: number): void {
-    if (this.bits.length >= BITS) return;
-    this.bits.push({
-      x: x * U,
-      y: 1,
-      z: y * U,
-      vx: Math.cos(angle) * speed,
-      vy: 1.5,
-      vz: Math.sin(angle) * speed,
-      size: 0.24 + Math.random() * 0.2,
-      color: new THREE.Color(
-        [0xffd040, 0xff8a20, 0xff5020][Math.floor(Math.random() * 3)]!,
-      ).multiplyScalar(3),
-      age: 0,
-      life: 0.3,
-      stain: false,
-      gravity: -3,
-    });
+  private sparks(x: number, y: number, count: number, speed: number): void {
+    for (let i = 0; i < count; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const v = speed * (0.4 + Math.random());
+      this.fires.add(
+        'ember',
+        [x * U, 1, y * U],
+        [Math.cos(a) * v, 2 + Math.random() * 3, Math.sin(a) * v],
+        0.14,
+        0.3,
+      );
+    }
+  }
+
+  private muzzle(x: number, y: number, angle: number, size: number): void {
+    const [dx, dz] = [Math.cos(angle), Math.sin(angle)];
+    const at = [x * U + dx * 0.25, 1.2, y * U + dz * 0.25] as const;
+    this.fires.add('flash', at, [0, 0, 0], size, 0.06);
+    this.fires.add('fire', at, [dx * 5, 0, dz * 5], size * 0.4, 0.09, 1.4);
+    this.fires.add('smoke', at, [dx * 2, 0.7, dz * 2], 0.5, 0.7, 2.6);
+  }
+
+  /** Prúd z plameňometu: tenký pri dýze, ďalej sa rozširuje a stúpa. */
+  private jet(x: number, y: number, angle: number): void {
+    for (let i = 0; i < 5; i++) {
+      const a = angle + (Math.random() - 0.5) * 0.42;
+      const v = 15 + Math.random() * 9;
+      const lead = Math.random() * 0.7;
+      this.fires.add(
+        'fire',
+        [x * U + Math.cos(a) * lead, 1.15, y * U + Math.sin(a) * lead],
+        [Math.cos(a) * v, 0.2 + Math.random() * 0.9, Math.sin(a) * v],
+        0.4 + Math.random() * 0.25,
+        0.32 + Math.random() * 0.22,
+        3.4,
+      );
+    }
+    if (Math.random() < 0.3) {
+      const [dx, dz] = [Math.cos(angle), Math.sin(angle)];
+      this.fires.add(
+        'smoke',
+        [x * U + dx * 5, 1.6, y * U + dz * 5],
+        [dx * 3, 1.6, dz * 3],
+        1.2,
+        1.3,
+        2.2,
+      );
+    }
   }
 
   private stain(x: number, y: number, size: number, color: number): void {
@@ -506,6 +561,7 @@ export class Renderer3D implements View {
     this.syncZombies(dt);
     this.syncItems(dt);
     this.updateBits(dt);
+    this.fires.update(dt);
     this.updateMarks(dt);
 
     this.updateLights(dt);
@@ -551,14 +607,14 @@ export class Renderer3D implements View {
     figure.root.visible = this.game.respawn <= 0;
     figure.root.position.set(p.x * U, 0, p.y * U);
     figure.root.rotation.y = -p.angle;
-    figure.root.scale.y = p.sneaking ? 0.82 : 1;
     // Len keď je niekto blízko, inak by kruh rušil.
     this.spot.visible =
       figure.root.visible &&
       this.game.zombies.some((z) => z.hp > 0 && Math.hypot(z.x - p.x, z.y - p.y) < 22);
     this.spot.position.set(p.x * U, 0.1, p.y * U);
-    figure.walk(p.step);
+    figure.stride(p.x * U, p.y * U, p.angle, dt, p.sneaking ? SNEAK : RUN);
     for (const [id, mesh] of guns) mesh.visible = id === p.weapon;
+    figure.hold(p.weapon);
     this.swing = Math.max(0, this.swing - dt);
     figure.arms.rotation.y = this.swing > 0 ? 1.2 - (this.swing / 0.16) * 2.2 : 0;
     figure.eyes.visible = p.light;
@@ -577,12 +633,13 @@ export class Renderer3D implements View {
       if (!figure) {
         figure = zombie(z.kind);
         this.zombies.set(z.id, figure);
+        figure.heading = -z.angle;
         this.scene.add(figure.root);
       }
-      this.pose(z, figure);
-      if (z.burn > 0 && Math.random() < dt * 14) {
-        this.fire(z.x + (Math.random() - 0.5) * 8, z.y + (Math.random() - 0.5) * 8, 0, 0.5);
-        this.flash(z.x, z.y, 7, 0xff8a30, 0.12);
+      this.pose(z, figure, dt);
+      if (z.burn > 0 && Math.random() < dt * 45) {
+        this.fires.burn(z.x * U, 0.5 + Math.random() * 0.7, z.y * U, 0.7);
+        if (Math.random() < 0.3) this.flash(z.x, z.y, 7, 0xff8a30, 0.12);
       }
     }
     for (const [id, figure] of this.zombies)
@@ -593,19 +650,21 @@ export class Renderer3D implements View {
       }
   }
 
-  private pose(z: Zombie, figure: Figure): void {
+  private pose(z: Zombie, figure: Figure, dt: number): void {
     const { time } = this.game;
-    const { root, tilt, arms, legs, eyes } = figure;
+    const { root, tilt, arms, eyes } = figure;
     root.position.set(z.x * U, 0, z.y * U);
-    root.rotation.y = -z.angle;
+    // Otočí sa plynulo, najkratšou cestou.
+    const turn = -z.angle - figure.heading;
+    figure.heading += Math.atan2(Math.sin(turn), Math.cos(turn)) * (1 - Math.exp(-9 * dt));
+    root.rotation.y = figure.heading;
     tilt.rotation.set(0, 0, 0);
     tilt.position.y = 0;
     const lying = z.state === 'lying';
     // Oči svietia len tomu, kto o hráčovi vie; ležiaci sa nesmie prezradiť.
     eyes.visible = z.aware && !lying && z.blind <= 0;
-    figure.walk(z.step, z.kind === 'runner' ? 0.9 : 0.5);
-    // Chodci jednu nohu vlečú za sebou.
-    if (z.kind === 'walker') legs[z.id % 2]!.rotation.z *= 0.35;
+    const gait = z.kind === 'walker' ? DRAGGING[z.id % 2]! : GAITS[z.kind];
+    figure.stride(z.x * U, z.y * U, -figure.heading, dt, gait);
     arms.rotation.z = Math.sin(z.step * Math.PI) * 0.12 + (z.kind === 'runner' ? 0.25 : 0);
     figure.legless(z.crawl);
     figure.mood(
@@ -714,7 +773,7 @@ export class Renderer3D implements View {
     const axis = new THREE.Vector3(0.6, 0.6, 0.53);
     this.bits = this.bits.filter((q) => {
       q.age += dt;
-      q.vy -= q.gravity * dt;
+      q.vy -= 18 * dt;
       const slow = Math.exp(-2.5 * dt);
       q.vx *= slow;
       q.vz *= slow;

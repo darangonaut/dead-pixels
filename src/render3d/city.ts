@@ -10,6 +10,7 @@ import {
   type District,
 } from '@/game/map';
 import { CELL, GLOW, Kit, LIT, shade, U, splat } from './kit';
+import { addCar } from './car';
 
 const WALLS: Record<District, readonly number[]> = {
   city: [0xa8503e, 0x3f7f8c, 0xc79a4e, 0x6d7488, 0x8a5a72],
@@ -360,44 +361,14 @@ export function buildCity(map: CityMap): City {
     const body = burnt ? 0x33333a : CARS[kind]!;
     const X = x * CELL + (along ? 2 : 1);
     const Z = y * CELL + (along ? 1 : 2);
-    /** Rozmery pozdĺž auta (l) a naprieč (w). */
-    const b = (
-      target: Kit,
-      color: number,
-      l: number,
-      h: number,
-      w: number,
-      dl: number,
-      y0: number,
-      dw = 0,
-    ) =>
-      along
-        ? target.box(color, l, h, w, X + dl, y0, Z + dw)
-        : target.box(color, w, h, l, X + dw, y0, Z + dl);
-    const ambulance = kind === 5 && !burnt;
-    b(kit, body, 3.5, 0.62, 1.6, 0, 0.3);
-    b(kit, 0x1b2434, ambulance ? 2.6 : 1.9, 0.5, 1.4, ambulance ? 0.35 : 0.2, 0.92);
-    b(
+    addCar(
       kit,
-      shade(body, 1.12),
-      ambulance ? 2.5 : 1.6,
-      ambulance ? 0.4 : 0.12,
-      1.36,
-      ambulance ? 0.4 : 0.2,
-      1.42,
+      lit,
+      { color: body, burnt, ambulance: kind === 5 && !burnt },
+      X,
+      Z,
+      along ? Math.PI : Math.PI / 2,
     );
-    b(kit, 0x20242e, 3.62, 0.18, 1.5, 0, 0.32);
-    for (const l of [-1.1, 1.1])
-      for (const w of [-0.75, 0.75]) b(kit, 0x15171d, 0.66, 0.6, 0.26, l, 0, w);
-    if (ambulance) {
-      b(kit, 0xd03038, 2.2, 0.2, 1.64, 0.4, 0.62);
-      b(lit, 0x4c9bff, 0.26, 0.16, 0.9, -0.7, 1.82);
-    }
-    if (!burnt)
-      for (const w of [-0.55, 0.55]) {
-        b(kit, 0xf6ecc4, 0.1, 0.18, 0.3, -1.76, 0.6, w);
-        b(kit, 0xa02028, 0.1, 0.18, 0.3, 1.76, 0.6, w);
-      }
   }
 
   function tree(kit: Kit, X: number, Z: number, n: number): void {

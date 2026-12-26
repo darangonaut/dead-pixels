@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 /** Jeden pixel sveta v jednotkách scény; políčko (16 px) má dve jednotky. */
@@ -14,7 +15,7 @@ THREE.ShaderChunk.lights_lambert_pars_fragment =
   );
 
 /** Farby sú vo vrcholoch, takže celé mesto aj postavy vystačia s dvoma materiálmi. */
-export const LIT = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
+export const LIT = new THREE.MeshLambertMaterial({ vertexColors: true });
 export const GLOW = new THREE.MeshBasicMaterial({ vertexColors: true });
 
 /** Vyblednutá, špinavá farba. Sýte odtiene robia z hranatých modelov hračky. */
@@ -66,6 +67,21 @@ export class Kit {
     turn?: [number, number, number],
   ) {
     return this.add(new THREE.BoxGeometry(w, h, d), color, x, y + h / 2, z, turn);
+  }
+  /** Kváder so zaoblenými hranami (108 trojuholníkov), `y` je jeho spodok. */
+  soft(
+    color: number,
+    w: number,
+    h: number,
+    d: number,
+    x = 0,
+    y = 0,
+    z = 0,
+    r = 0.08,
+    turn?: [number, number, number],
+  ) {
+    const round = Math.min(r, w / 2.01, h / 2.01, d / 2.01);
+    return this.add(new RoundedBoxGeometry(w, h, d, 1, round), color, x, y + h / 2, z, turn);
   }
   tube(
     color: number,

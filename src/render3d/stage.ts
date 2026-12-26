@@ -354,7 +354,7 @@ class Hideout implements Set3D {
   readonly scene = new THREE.Scene();
   private readonly plain = hero(WEAPON_ORDER);
   private armoured: ReturnType<typeof hero> | null = null;
-  private readonly bulb = new THREE.PointLight(0xffd3a0, 15, 14, 1.3);
+  private readonly bulb = new THREE.PointLight(0xffe0bc, 15, 14, 1.3);
   private readonly fill = new THREE.PointLight(0xb8c4d8, 5, 5, 1.2);
   private readonly cord = new THREE.Group();
   private readonly torch = new THREE.SpotLight(0xffe2ae, 0, 9, 0.42, 0.7, 1);
@@ -531,7 +531,7 @@ class Hideout implements Set3D {
     const swing = Math.sin(time * 1.25) * 0.11;
     this.cord.rotation.set(Math.sin(time * 0.9) * 0.05, 0, swing);
     const dim = Math.sin(time * 0.9) + Math.sin(time * 5.1) > 1.9 ? 0.35 : 1;
-    this.bulb.intensity = 12 * dim;
+    this.bulb.intensity = 10 * dim;
 
     const { figure } = this.player;
     figure.root.position.x = this.plain.figure.root.position.x;
@@ -573,7 +573,10 @@ class Fallen implements Set3D {
     const { scene } = this;
     scene.background = new THREE.Color(0x020304);
     scene.fog = new THREE.FogExp2(0x030406, 0.09);
-    scene.add(new THREE.HemisphereLight(0x51648c, 0x08080c, 0.3), lamp(0x7f96bc, 5, 8, [-2, 3, 1]));
+    scene.add(
+      new THREE.HemisphereLight(0x51648c, 0x08080c, 0.3),
+      lamp(0x9fb2d0, 7, 6, [-0.6, 1.9, 2.9]),
+    );
     const road = new THREE.Mesh(
       new THREE.PlaneGeometry(40, 40).rotateX(-Math.PI / 2).translate(0, 0, -12),
       new THREE.MeshStandardMaterial({
@@ -584,24 +587,25 @@ class Fallen implements Set3D {
       }),
     );
     road.receiveShadow = true;
+    this.gore.group.position.y = -0.04;
     scene.add(road, this.gore.group);
 
-    const { figure } = hero(['pistol']);
-    figure.hold('crowbar');
+    const { figure, guns } = hero(['pistol']);
+    guns.get('pistol')!.visible = false;
     figure.relax(7);
     figure.eyes.visible = false;
     figure.tilt.rotation.z = Math.PI / 2;
-    figure.tilt.position.y = 0.17;
-    figure.root.position.set(-0.55, 0, 0.9);
-    figure.root.rotation.y = 0.25;
+    figure.tilt.position.y = 0.21;
+    figure.root.position.set(0.45, 0, 1.05);
+    figure.root.rotation.y = 0.12;
     scene.add(figure.root);
     const dropped = weapon('pistol');
-    dropped.position.set(0.35, 0.03, 1.75);
+    dropped.position.set(0.75, 0.03, 1.95);
     dropped.rotation.set(Math.PI / 2, 0, 0.7);
     scene.add(dropped);
 
-    const from = new THREE.Vector3(0.55, 0.09, 1.35);
-    const to = new THREE.Vector3(1.1, 0.75, -6);
+    const from = new THREE.Vector3(1.15, 0.05, 1.2);
+    const to = new THREE.Vector3(0.7, 0.8, -6);
     const dir = to.clone().sub(from).normalize();
     this.torch.position.copy(from);
     this.torch.target.position.copy(to);
@@ -636,7 +640,7 @@ class Fallen implements Set3D {
 
   /** Kaluž sa pri každom otvorení rozlieva odznova. */
   reset(): void {
-    this.gore.stain(-1.35, 1.05, 1.25, BLOOD, POOL, 0.22, 0.4);
+    this.gore.stain(-0.75, 1.3, 1.15, BLOOD, POOL, 0.22, 0.4);
     this.crowd.forEach((one, i) => (one.z = [-2.6, -2.9, -4.4, -6, -5.4, -7, -5][i]! - 2.2));
   }
 
@@ -684,17 +688,17 @@ class Dawn implements Set3D {
     const sky = ctx.createLinearGradient(0, 0, 0, 512);
     [
       [0, '#04060c'],
-      [0.35, '#0e1220'],
-      [0.52, '#2b2029'],
-      [0.62, '#6a3426'],
-      [0.68, '#b0602c'],
+      [0.24, '#0e1220'],
+      [0.38, '#33242c'],
+      [0.48, '#7a3c28'],
+      [0.55, '#c06a30'],
       [1, '#2a1a18'],
     ].forEach(([at, color]) => sky.addColorStop(at as number, color as string));
     ctx.fillStyle = sky;
     ctx.fillRect(0, 0, 8, 512);
     scene.background = new THREE.CanvasTexture(canvas);
     (scene.background as THREE.Texture).colorSpace = THREE.SRGBColorSpace;
-    scene.add(new THREE.HemisphereLight(0x3c4866, 0x1a0e0a, 0.7));
+    scene.add(new THREE.HemisphereLight(0x5c6a8c, 0x3a2016, 1.5));
     const sun = new THREE.DirectionalLight(0xff9a50, 2.2);
     sun.position.set(6, 3, -14);
     scene.add(sun);
@@ -704,7 +708,7 @@ class Dawn implements Set3D {
     for (let i = 0; i < 80; i++) {
       const z = -14 - rand(i + 7) * 50;
       const x = (rand(i + 60) - 0.5) * 90;
-      const high = 3 + rand(i + 130) * 8 + (rand(i + 200) > 0.88 ? 7 : 0);
+      const high = 2 + rand(i + 130) * 7 + (rand(i + 200) > 0.88 ? 7 : 0);
       const wide = 3 + rand(i + 260) * 4;
       kit.soft(0x2c2a2e, wide, high, wide, x, -9, z, 0.15);
       if (rand(i + 5) > 0.5) kit.tube(0x26262a, 0.05, 2.2, x + 0.6, high - 9, z, 6);
@@ -744,7 +748,7 @@ class Dawn implements Set3D {
     group.rotation.set(Math.sin(time * 0.5) * 0.05, 0.55 + Math.sin(time * 0.17) * 0.15, -0.1);
     rotor.rotation.y += dt * 26;
     (this.cone.material as THREE.ShaderMaterial).uniforms.power!.value = 1.3;
-    this.blink.intensity = time % 1.2 < 0.12 ? 14 : 0;
+    this.blink.intensity = time % 1.2 < 0.12 ? 1.6 : 0;
     // V meste dohoria posledné ohne.
     [-17, -4, 21].forEach((x, i) => {
       if (Math.random() < dt * 9)

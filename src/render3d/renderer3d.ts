@@ -127,10 +127,10 @@ export class Renderer3D implements View {
   private spits: THREE.Mesh[] = [];
   private readonly glob = new THREE.IcosahedronGeometry(0.19, 3);
   private readonly slime = new THREE.MeshPhongMaterial({
-    color: 0x5f8f24,
-    emissive: 0x24400a,
-    specular: 0xc8e0a0,
-    shininess: 50,
+    color: 0x4a6a22,
+    emissive: 0x1a2c08,
+    specular: 0x5a6a48,
+    shininess: 24,
   });
   private grenades: THREE.Mesh[] = [];
   private readonly arrow = decal(arrowMap(), 1.5, { opacity: 0.8 });
@@ -771,7 +771,7 @@ export class Renderer3D implements View {
       const wobble = Math.sin(game.time * 31 + i) * 0.14;
       mesh.position.set(one.x * U, 1.1, one.y * U);
       mesh.rotation.y = -Math.atan2(one.vy, one.vx);
-      mesh.scale.set(1.5 - wobble, 0.85 + wobble, 0.85 + wobble);
+      mesh.scale.set(1.25 - wobble, 0.7 + wobble, 0.7 - wobble);
       if (Math.random() < dt * 34)
         this.burst(one.x, one.y, {
           count: 1,

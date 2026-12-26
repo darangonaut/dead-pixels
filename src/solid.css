@@ -469,11 +469,12 @@ body.solid {
 }
 
 .solid .grenades .icon {
-  width: 30px;
-  height: 30px;
+  width: 38px;
+  height: 38px;
+  margin: -8px 0;
   image-rendering: auto;
-  border: 1px solid var(--line);
-  border-radius: 2px;
+  /* Tmavé pozadie ikony v tme zanikne. */
+  mix-blend-mode: screen;
 }
 
 .solid :is(#over, #victory, #daily) > .stage {
